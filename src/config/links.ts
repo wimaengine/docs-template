@@ -4,6 +4,7 @@ import {
   getApiPackageRoute,
   getExampleEntryRoute,
   getGuideEntryRoute,
+  getSiteVersions,
   getSiteVersionRoute,
   splitVersionedId
 } from "./site.ts";
@@ -124,13 +125,35 @@ function addReflectionLinks(
 }
 
 export function addApiLinks(entries: Array<{ id: string; data: JSONOutput.SomeReflection }>): void {
-  const links: Array<[string, string]> = [];
+  const linksByVersion = new Map<string, Map<string, string | null>>();
 
   for (const entry of entries) {
-    addReflectionLinks(links, entry.data, getApiEntryRoute(entry));
+    const { version } = splitVersionedId(entry.id);
+    let versionLinks = linksByVersion.get(version);
+    if (!versionLinks) {
+      versionLinks = new Map();
+      linksByVersion.set(version, versionLinks);
+    }
+
+    const reflectionLinks: Array<[string, string]> = [];
+    addReflectionLinks(reflectionLinks, entry.data, getApiEntryRoute(entry));
+    for (const [alias, route] of reflectionLinks) {
+      if (!versionLinks.has(alias)) {
+        versionLinks.set(alias, route);
+      } else if (versionLinks.get(alias) !== route) {
+        versionLinks.set(alias, null);
+      }
+    }
   }
 
-  addLinks(links);
+  const latestLinks = new Map<string, string | null>();
+  for (const version of [...getSiteVersions()].reverse()) {
+    for (const [alias, route] of linksByVersion.get(version) ?? []) {
+      if (!latestLinks.has(alias)) latestLinks.set(alias, route);
+    }
+  }
+
+  addLinks([...latestLinks]);
 }
 
 function splitLink(value: string): { hash: string; pathname: string; query: string } {

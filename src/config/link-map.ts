@@ -4,7 +4,7 @@ import { projectRootDir } from "./project.ts";
 import { mdnTypeLinks } from "../utils/mdn.ts";
 
 type LinkMap = Record<string, string | null>;
-export type LinkEntry = [alias: string, route: string];
+export type LinkEntry = [alias: string, route: string | null];
 
 const linkMapPath = path.join(projectRootDir, ".astro", "link-map.json");
 
