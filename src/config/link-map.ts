@@ -66,6 +66,12 @@ function normalizeAlias(value: string): string {
     .replace(/\/+/g, "/")
     .replace(/\/+$/, "");
 
+  const segments = alias.split("/");
+  const snapshotRootIndex = segments.findIndex((segment) => /^wima-site-versions-[^/]+$/.test(segment));
+  if (snapshotRootIndex >= 0 && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(segments[snapshotRootIndex + 1] ?? "")) {
+    alias = segments.slice(snapshotRootIndex + 1).join("/");
+  }
+
   return alias === "." ? "" : alias;
 }
 
