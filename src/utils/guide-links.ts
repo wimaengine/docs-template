@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getApiRoutePath, getExamplesRoutePath, getGuideContentDir, getGuideRoutePath, getIntroContentPath, getSiteVersionRoute, getSiteVersions } from "../config/site.ts";
+import { getApiRoutePath, getExamplesRoutePath, getGuideRoutePath, getSiteVersionRoute, getSiteVersions } from "../config/site.ts";
 import { getLink } from "../config/link-map.ts";
 import { projectRootDir } from "../config/project.ts";
 import { resolveSiteLink } from "../config/links.ts";
@@ -34,11 +34,6 @@ function resolveSourcePath(sourcePath: string | URL): string {
   return path.isAbsolute(sourcePath)
     ? path.normalize(sourcePath)
     : path.resolve(projectRootDir, sourcePath);
-}
-
-function isInsideDirectory(directory: string, value: string): boolean {
-  const relative = path.relative(directory, value);
-  return relative !== "" && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 function getProjectRelativePath(filePath: string): string | undefined {
@@ -77,35 +72,6 @@ function resolveScopedSiteLink(value: string, sourceFilePath: string): string {
   return resolveSiteLink(value);
 }
 
-function getGuideRouteTargetPath(pathname: string, sourceFilePath: string): string {
-  const guideDirectory = path.resolve(getGuideContentDir());
-  const directTargetPath = path.resolve(path.dirname(sourceFilePath), decodeURIComponent(pathname));
-
-  if (isInsideDirectory(guideDirectory, directTargetPath)) {
-    return directTargetPath;
-  }
-
-  const routePrefix = getGuideRoutePath().replace(/^\/+|\/+$/g, "");
-  const normalizedPathname = decodeURIComponent(pathname)
-    .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "");
-
-  if (
-    routePrefix &&
-    (normalizedPathname === routePrefix || normalizedPathname.startsWith(`${routePrefix}/`))
-  ) {
-    const relativePath = normalizedPathname.slice(routePrefix.length).replace(/^\/+/, "");
-    return path.resolve(guideDirectory, relativePath);
-  }
-
-  return directTargetPath;
-}
-
-function getIntroTargetRoute(targetFilePath: string): string | undefined {
-  const targetPath = getProjectRelativePath(targetFilePath);
-  return targetPath ? getLink(targetPath) : undefined;
-}
-
 function resolveProjectLink(value: string, sourcePath: string | URL | undefined): string {
   if (!sourcePath || value === "" || value.startsWith("#")) {
     return resolveSiteLink(value);
@@ -124,53 +90,6 @@ function resolveProjectLink(value: string, sourcePath: string | URL | undefined)
   return route ? appendLinkSuffix(route, query, hash) : resolveSiteLink(value);
 }
 
-function resolveIntroLink(value: string, sourcePath: string | URL | undefined): string {
-  if (!sourcePath || value === "" || value.startsWith("#")) {
-    return resolveSiteLink(value);
-  }
-
-  const { hash, pathname, query } = splitLink(value);
-  if (!pathname || pathname.startsWith("/")) {
-    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
-  }
-
-  const sourceFilePath = resolveSourcePath(sourcePath);
-  const introFilePath = path.resolve(getIntroContentPath());
-
-  if (sourceFilePath !== introFilePath) {
-    return resolveProjectLink(value, sourcePath);
-  }
-
-  const targetFilePath = getGuideRouteTargetPath(pathname, sourceFilePath);
-  const route = getIntroTargetRoute(targetFilePath) ?? getLink(targetFilePath);
-
-  return route ? appendLinkSuffix(route, query, hash) : resolveProjectLink(value, sourcePath);
-}
-
 export function resolveGuideLink(value: string, sourcePath?: string | URL): string {
-  if (!sourcePath || value === "" || value.startsWith("#")) {
-    return resolveSiteLink(value);
-  }
-
-  const { hash, pathname, query } = splitLink(value);
-  if (!pathname || pathname.startsWith("/")) {
-    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
-  }
-
-  const guideDirectory = path.resolve(getGuideContentDir());
-  const sourceFilePath = resolveSourcePath(sourcePath);
-  const targetFilePath = path.resolve(path.dirname(sourceFilePath), decodeURIComponent(pathname));
-
-  if (!isInsideDirectory(guideDirectory, sourceFilePath) || !isInsideDirectory(guideDirectory, targetFilePath)) {
-    return resolveIntroLink(value, sourcePath);
-  }
-
-  const targetPath = getProjectRelativePath(targetFilePath);
-  const exactRoute = getLink(targetFilePath) ?? (targetPath ? getLink(targetPath) : undefined);
-
-  if (exactRoute) {
-    return appendLinkSuffix(exactRoute, query, hash);
-  }
-
-  return resolveSiteLink(value);
+  return resolveProjectLink(value, sourcePath);
 }
