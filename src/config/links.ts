@@ -11,33 +11,40 @@ import {
 import { projectRootDir } from "./project.ts";
 import type { JSONOutput } from "typedoc";
 import type { ContentLinkEntry } from "../types.ts";
-import { addLink, addLinks, getLink } from "./link-map.ts";
+import { addLink, addLinks, addMarkdownLinks, getLink, getMarkdownLink } from "./link-map.ts";
 import { getReflectionMemberAnchor } from "../utils/typedoc.ts";
 
-export { addLink, addLinks, getLink };
+export { addLink, addLinks, addMarkdownLinks, getLink, getMarkdownLink };
 
 function getContentAliases(filePath: string, version: string): string[] {
   const absolutePath = path.isAbsolute(filePath) ? filePath : path.resolve(projectRootDir, filePath);
-  const projectRelativePath = path.relative(projectRootDir, absolutePath).split(path.sep).join("/");
+  let projectRelativePath = path.relative(projectRootDir, absolutePath).split(path.sep).join("/");
   const projectRelative = projectRelativePath &&
     projectRelativePath !== ".." &&
     !projectRelativePath.startsWith("../") &&
     !path.isAbsolute(projectRelativePath);
 
-  if (version === "dev" && projectRelative) {
-    return [`${version}/${projectRelativePath}`, projectRelativePath];
-  }
   if (projectRelative) {
-    return [`${version}/${projectRelativePath}`];
+    if (projectRelativePath.startsWith(`${version}/`)) {
+      projectRelativePath = projectRelativePath.slice(version.length + 1);
+    }
+    return [projectRelativePath];
   }
   return [absolutePath];
+}
+
+function getUnversionedRoute(route: string, version: string): string {
+  const versionRoot = getSiteVersionRoute(version);
+  if (route === versionRoot) return "/";
+  return route.startsWith(`${versionRoot}/`) ? route.slice(versionRoot.length) : route;
 }
 
 function addContentLink(links: Array<[string, string]>, entry: ContentLinkEntry, route: string): void {
   if (!entry.filePath) return;
   const { version } = splitVersionedId(entry.id);
+  const unversionedRoute = getUnversionedRoute(route, version);
   for (const alias of getContentAliases(entry.filePath, version)) {
-    links.push([alias, route]);
+    links.push([alias, unversionedRoute]);
   }
 }
 
@@ -49,7 +56,7 @@ export function addIntroLinks(entries: ContentLinkEntry[]): void {
     addContentLink(links, entry, getSiteVersionRoute(version));
   }
 
-  addLinks(links);
+  addMarkdownLinks(links);
 }
 
 export function addGuideLinks(entries: ContentLinkEntry[]): void {
@@ -60,7 +67,7 @@ export function addGuideLinks(entries: ContentLinkEntry[]): void {
     addContentLink(links, entry, route);
   }
 
-  addLinks(links);
+  addMarkdownLinks(links);
 }
 
 export function addExampleLinks(entries: ContentLinkEntry[]): void {
@@ -71,7 +78,7 @@ export function addExampleLinks(entries: ContentLinkEntry[]): void {
     addContentLink(links, entry, route);
   }
 
-  addLinks(links);
+  addMarkdownLinks(links);
 }
 
 export function addApiPackageLinks(entries: ContentLinkEntry[]): void {
@@ -82,7 +89,7 @@ export function addApiPackageLinks(entries: ContentLinkEntry[]): void {
     addContentLink(links, entry, route);
   }
 
-  addLinks(links);
+  addMarkdownLinks(links);
 }
 
 function getReflectionChildren(reflection: JSONOutput.SomeReflection): JSONOutput.SomeReflection[] {
