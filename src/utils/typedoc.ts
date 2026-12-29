@@ -554,6 +554,12 @@ function getSourceOrder(reflection: JSONOutput.SomeReflection | undefined): numb
   return line * 1000000 + character;
 }
 
+function sortInstanceBeforeStatic(
+  reflections: JSONOutput.DeclarationReflection[]
+): JSONOutput.DeclarationReflection[] {
+  return [...reflections].sort((a, b) => Number(Boolean(a.flags?.isStatic)) - Number(Boolean(b.flags?.isStatic)));
+}
+
 function getVisibleReflectionChildren(
   reflection: JSONOutput.SomeReflection | undefined
 ): JSONOutput.DeclarationReflection[] {
@@ -589,6 +595,7 @@ export {
   getReflectionThrowsMarkdown,
   getReturnDescriptionMarkdown,
   getSourceOrder,
+  sortInstanceBeforeStatic,
   getTypeParameters,
   getVisibleReflectionChildren
 };

@@ -3,6 +3,7 @@ import {
   getReflectionMemberBadge,
   getReflectionMemberAnchor,
   getReflectionKindName,
+  sortInstanceBeforeStatic,
   ReflectionKind
 } from "../utils/typedoc.ts";
 import type { JSONOutput } from "typedoc";
@@ -16,8 +17,10 @@ const { members, typeName } = Astro.props as Props;
 
 const indexedMembers = [
   members.filter((member) => member.kind === ReflectionKind.Constructor),
-  members.filter((member) => member.kind === ReflectionKind.Property || member.kind === ReflectionKind.Accessor),
-  members.filter((member) => member.kind === ReflectionKind.Method),
+  sortInstanceBeforeStatic(
+    members.filter((member) => member.kind === ReflectionKind.Property || member.kind === ReflectionKind.Accessor)
+  ),
+  sortInstanceBeforeStatic(members.filter((member) => member.kind === ReflectionKind.Method)),
   members.filter((member) => [
     ReflectionKind.Function,
     ReflectionKind.CallSignature,

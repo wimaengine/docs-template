@@ -5,6 +5,7 @@ import SourceLink from "./SourceLink.astro";
 import {
   getReflectionMemberAnchor,
   getReflectionKindName,
+  sortInstanceBeforeStatic,
   ReflectionKind
 } from "../utils/typedoc.ts";
 import { getSourceUrl } from "../utils/source-links.ts";
@@ -38,9 +39,16 @@ const memberBuckets = [
     "properties",
     "Properties",
     "properties",
-    members.filter((member) => member.kind === ReflectionKind.Property || member.kind === ReflectionKind.Accessor)
+    sortInstanceBeforeStatic(
+      members.filter((member) => member.kind === ReflectionKind.Property || member.kind === ReflectionKind.Accessor)
+    )
   ),
-  createBucket("methods", "Methods", "methods", members.filter((member) => member.kind === ReflectionKind.Method)),
+  createBucket(
+    "methods",
+    "Methods",
+    "methods",
+    sortInstanceBeforeStatic(members.filter((member) => member.kind === ReflectionKind.Method))
+  ),
   createBucket(
     "functions",
     "Functions",
