@@ -1,9 +1,12 @@
 import { getCollection } from "astro:content";
+import type { APIRoute } from "astro";
 import {
   getApiEntryRoute,
   getApiPackageRoute,
-  getExamplesRoutePath,
-  getGuideEntryRoute
+  getExampleEntryRoute,
+  getGuideEntryRoute,
+  getSiteVersions,
+  getSiteVersionRoute
 } from "@configs/site.ts";
 import { rootPackageName } from "@configs/project.ts";
 import {
@@ -119,7 +122,7 @@ function addContentEntries(
     entries.push(createEntry({
       id: "intro",
       title: introEntry.data.title ?? rootPackageName,
-      href: withBase("/"),
+      href: withBase(getSiteVersionRoute(introEntry.id.split("/")[0])),
       kind: "intro",
       description: introEntry.data.description,
       content: introEntry.body
@@ -141,7 +144,7 @@ function addContentEntries(
     entries.push(createEntry({
       id: `example:${entry.id}`,
       title: entry.data.title,
-      href: withBase(getExamplesRoutePath(entry.id)),
+      href: withBase(getExampleEntryRoute(entry)),
       kind: "example",
       content: [entry.data.filePath, entry.data.source].join(" ")
     }));
@@ -159,7 +162,12 @@ function addContentEntries(
   }
 }
 
-export async function GET(): Promise<Response> {
+export function getStaticPaths() {
+  return getSiteVersions().map((version) => ({ params: { version } }));
+}
+
+export const GET: APIRoute = async ({ params }) => {
+  const version = params.version ?? "";
   const [introEntries, guideEntries, exampleEntries, apiEntries, apiPackageEntries] = await Promise.all([
     getCollection("intro"),
     getCollection("guide"),
@@ -175,8 +183,15 @@ export async function GET(): Promise<Response> {
   ];
   const entries: SearchEntry[] = [];
 
-  addContentEntries(entries, introEntries, guideEntries, exampleEntries, apiPackageEntries);
-  addApiEntries(entries, apiEntries);
+  const prefix = `${version}/`;
+  addContentEntries(
+    entries,
+    introEntries.filter((entry) => entry.id.startsWith(prefix)),
+    guideEntries.filter((entry) => entry.id.startsWith(prefix)),
+    exampleEntries.filter((entry) => entry.id.startsWith(prefix)),
+    apiPackageEntries.filter((entry) => entry.id.startsWith(prefix))
+  );
+  addApiEntries(entries, apiEntries.filter((entry) => entry.id.startsWith(prefix)));
 
   entries.sort((a, b) => a.title.localeCompare(b.title) || a.href.localeCompare(b.href));
 
@@ -186,4 +201,4 @@ export async function GET(): Promise<Response> {
       "cache-control": "public, max-age=31536000, immutable"
     }
   });
-}
+};

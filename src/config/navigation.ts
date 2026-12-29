@@ -1,12 +1,12 @@
 import { getCollection } from "astro:content";
 import { withBase } from "../utils/url.ts";
-import { getApiEntryRoute, getApiPackageRoute, getApiRoutePath, getExamplesRoutePath, getGuideEntryRoute, getGuideRoutePath } from "./site.ts";
+import { getApiEntryRoute, getApiPackageRoute, getApiRoutePath, getExamplesRoutePath, getGuideEntryRoute, getGuideRoutePath, getSiteVersionRoute, getSiteVersions } from "./site.ts";
 import { getReflectionKindLabel } from "../utils/typedoc.ts";
 import type {
   ApiCollectionEntry,
   ApiPackageCollectionEntry,
-  GuideCollectionEntry,
-  IntroCollectionEntry
+  ExampleCollectionEntry,
+  GuideCollectionEntry
 } from "../types.ts";
 
 export interface NavTab {
@@ -364,70 +364,53 @@ function createGuideNavigation(
   return renderNode(root);
 }
 
-const guideRootPath = getGuideRoutePath();
-const apiRootPath = getApiRoutePath();
-const examplesRootPath = getExamplesRoutePath();
-const [introEntries, guideEntries, apiEntries, apiPackageEntries] = await Promise.all([
-  getCollection("intro"),
+const [guideEntries, apiEntries, apiPackageEntries, exampleEntries] = await Promise.all([
   getCollection("guide"),
   getCollection("api"),
-  getCollection("apiPackages")
+  getCollection("apiPackages"),
+  getCollection("examples")
 ]) as [
-  IntroCollectionEntry[],
   GuideCollectionEntry[],
   ApiCollectionEntry[],
-  ApiPackageCollectionEntry[]
+  ApiPackageCollectionEntry[],
+  ExampleCollectionEntry[]
 ];
-const introEntry = introEntries[0];
+function getSidebarTabs(version: string): NavTab[] {
+  const versionPrefix = `${version}/`;
+  const versionGuides = guideEntries.filter((entry) => entry.id.startsWith(versionPrefix));
+  const versionApis = apiEntries.filter((entry) => entry.id.startsWith(versionPrefix));
+  const versionPackages = apiPackageEntries.filter((entry) => entry.id.startsWith(versionPrefix));
+  const hasExamples = exampleEntries.some((entry) => entry.id.startsWith(versionPrefix));
+  const versionExamples = getSiteVersionRoute(version, getExamplesRoutePath());
+  const guideRootPath = getSiteVersionRoute(version, getGuideRoutePath());
+  const apiRootPath = getSiteVersionRoute(version, getApiRoutePath());
+  const guideIndexEntry = versionGuides.find((entry) => getGuideEntryRoute(entry) === guideRootPath);
+  const readingOrder = guideIndexEntry ? parseReadingOrder(guideIndexEntry.body, guideRootPath) : [];
+  const readingOrderIndex = new Map<string, number>(
+    readingOrder.map((entry, index) => [entry.href.replace(/\/+$/, ""), index])
+  );
 
-if (!introEntry) {
-  throw new Error("Missing introduction entry");
+  return [
+    {
+      label: "Introduction",
+      href: withBase(getSiteVersionRoute(version))
+    },
+    ...(versionGuides.length > 0 ? [{
+      label: "Guide",
+      children: [
+        { label: "Introduction", href: withBase(guideRootPath) },
+        ...createGuideNavigation(versionGuides, guideRootPath, readingOrderIndex)
+      ]
+    }] : []),
+    ...(versionApis.length > 0 || versionPackages.length > 0 ? [{
+      label: "API",
+      children: [
+        { label: "Introduction", href: withBase(apiRootPath) },
+        ...createApiNavigation(versionApis, versionPackages, apiRootPath)
+      ]
+    }] : []),
+    ...(hasExamples ? [{ label: "Examples", href: withBase(versionExamples) }] : [])
+  ];
 }
 
-const guideIndexEntry = guideEntries.find((entry: GuideCollectionEntry) => getGuideEntryRoute(entry) === guideRootPath);
-
-if (!guideIndexEntry) {
-  throw new Error("Missing guide index entry");
-}
-
-const guideIndexRaw = guideIndexEntry.body;
-const readingOrder = parseReadingOrder(guideIndexRaw, guideRootPath);
-
-const readingOrderIndex = new Map<string, number>(
-  readingOrder.map((entry, index) => [entry.href.replace(/\/+$/, ""), index])
-);
-
-const guideNavigation = createGuideNavigation(guideEntries, guideRootPath, readingOrderIndex);
-
-const sidebarTabs: NavTab[] = [
-  {
-    label: "Introduction",
-    href: withBase("/")
-  },
-  {
-    label: "Guide",
-    children: [
-      {
-        label: "Introduction",
-        href: withBase(guideRootPath)
-      },
-      ...guideNavigation
-    ]
-  },
-  {
-    label: "API",
-    children: [
-      {
-        label: "Introduction",
-        href: withBase(apiRootPath)
-      },
-      ...createApiNavigation(apiEntries, apiPackageEntries, apiRootPath)
-    ]
-  },
-  {
-    label: "Examples",
-    href: withBase(examplesRootPath)
-  }
-];
-
-export { sidebarTabs };
+export { getSidebarTabs };

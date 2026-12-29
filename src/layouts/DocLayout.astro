@@ -4,8 +4,9 @@ import SidebarNav from "@components/SidebarNav.astro";
 import PageOutline from "@components/PageOutline.astro";
 import Seo from "@components/Seo.astro";
 import { rootPackageName } from "@configs/project.ts";
-import type { NavTab } from "@configs/navigation";
 import { getWebsiteConfig, getWebsiteThemeStyles } from "@configs/site.ts";
+import { getSiteVersions, getSiteVersionRoute } from "@configs/site.ts";
+import { getSidebarTabs } from "@configs/navigation.ts";
 import { withBase } from "../utils/url.ts";
 
 interface HeadingLike {
@@ -21,7 +22,6 @@ interface Props {
   imageAlt?: string;
   noindex?: boolean;
   type?: "website" | "article";
-  tabs?: NavTab[];
   headings?: HeadingLike[];
   rightPanel?: "api";
 }
@@ -33,14 +33,18 @@ const {
   imageAlt,
   noindex = false,
   type = "website",
-  tabs = [],
   headings = [],
   rightPanel
 } = Astro.props as Props;
 const hasPageOutline = headings.some((heading) => heading.depth > 1);
 const hasApiPanel = rightPanel === "api";
 const { theme, seo } = getWebsiteConfig();
-const searchIndexUrl = withBase("/search-index.json");
+const siteVersions = getSiteVersions().reverse();
+const pathSegments = Astro.url.pathname.split("/").filter(Boolean);
+const activeVersion = siteVersions.find((version) => pathSegments.includes(version));
+if (!activeVersion) throw new Error(`No documentation version found in route "${Astro.url.pathname}".`);
+const activeTabs = getSidebarTabs(activeVersion);
+const searchIndexUrl = withBase(getSiteVersionRoute(activeVersion, "search-index.json"));
 const themeSchemeNames = Object.keys(theme.schemes);
 const supportsAutoTheme = Boolean(theme.schemes.dark && theme.schemes.light);
 const themeOptions = supportsAutoTheme
@@ -210,6 +214,39 @@ function resolveLogoPath(value: string): string {
         flex: 0 1 24rem;
         width: min(24rem, 40vw);
         margin-left: auto;
+      }
+
+      .version-picker {
+        flex: 0 0 auto;
+      }
+
+      .version-picker select {
+        min-width: 6rem;
+        max-width: 7rem;
+        padding: 0.45rem 0.55rem;
+        border: 1px solid var(--border);
+        border-radius: 0.4rem;
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .version-picker select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
       }
 
       .global-search-label,
@@ -1032,6 +1069,16 @@ function resolveLogoPath(value: string): string {
               </picture>
             ) : seo.siteName}
           </a>
+          {siteVersions.length > 0 && activeVersion ? (
+            <label class="version-picker">
+              <span class="sr-only">Documentation version</span>
+              <select id="site-version" aria-label="Documentation version" data-active-version={activeVersion}>
+                {siteVersions.map((version) => (
+                  <option value={version} selected={version === activeVersion}>{version}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <div
             class="global-search"
             data-search-root
@@ -1081,7 +1128,7 @@ function resolveLogoPath(value: string): string {
       </header>
       <aside id="site-sidebar" aria-label="Sidebar navigation">
         <p class="tabs-title">Navigation</p>
-        {tabs.length > 0 && <SidebarNav tabs={tabs} />}
+        {activeTabs.length > 0 && <SidebarNav tabs={activeTabs} />}
         <slot name="sidebar" />
       </aside>
       {hasPageOutline && <PageOutline headings={headings} />}
@@ -1366,6 +1413,29 @@ function resolveLogoPath(value: string): string {
       }
 
       const settingsToggle = document.getElementById("settings-toggle");
+      const versionSelect = document.getElementById("site-version");
+      if (versionSelect instanceof HTMLSelectElement) {
+        versionSelect.addEventListener("change", async () => {
+          const versions = Array.from(versionSelect.options, (option) => option.value);
+          const nextVersion = versionSelect.value;
+          const segments = window.location.pathname.split("/").filter(Boolean);
+          const currentIndex = segments.indexOf(versionSelect.dataset.activeVersion || "");
+          const route = currentIndex >= 0 ? segments.slice(currentIndex + 1).join("/") : "";
+          const basePath = currentIndex > 0 ? `/${segments.slice(0, currentIndex).join("/")}` : "";
+          const targetPath = `${basePath}/${[nextVersion, route].filter(Boolean).join("/")}`;
+          const target = `${targetPath}${window.location.search}${window.location.hash}`;
+          const versionRoot = `${basePath}/${nextVersion}/`;
+          if (!versions.includes(nextVersion)) return;
+
+          try {
+            const response = await fetch(target, { method: "HEAD" });
+            window.location.assign(response.ok || response.status === 405 ? target : versionRoot);
+          } catch {
+            window.location.assign(versionRoot);
+          }
+        });
+      }
+
       const settingsDropdown = document.getElementById("settings-dropdown");
       const themeSelect = document.getElementById("site-theme");
       const themeStorageKey = "site-theme";

@@ -47,9 +47,17 @@ export default defineConfig({
 });
 ```
 
-`apiEntryRoute` is optional. It receives the stable API entry path, the serialized TypeDoc reflection, and the first `@category` value when present. It must return a deterministic path relative to `apiRoute`. Without a custom resolver, entries use a `kind/name` path such as `/api/function/formatDate`, preserving the TypeDoc reflection name exactly.
+`apiEntryRoute` is optional. It receives the API entry path, the serialized TypeDoc reflection, and the first `@category` value when present. It must return a deterministic path relative to `apiRoute`. Without a custom resolver, entries use a `kind/name` path such as `function/formatDate`, preserving the TypeDoc reflection name exactly. The final route is nested under `/<version>/api/`.
 
 `sourceBranch` controls the branch used by GitHub source links. It defaults to `main`.
+
+The entire documentation site is generated from each semantic version Git tag
+in the host repository (for example, `v0.4.0`). Each version has a site root
+such as `/0.4.0/`, with its guide, examples, and API under that root. A version
+selector in the header switches between releases. Builds need the repository's
+Git tags available so the integration can read each tagged source snapshot.
+Set `minimumVersion` in `website()` options to omit older tags. The cutoff is
+inclusive: `minimumVersion: "0.3.0"` generates `0.3.0` and newer versions.
 
 SEO metadata is configured at the website level and can be overridden by Markdown
 frontmatter. The integration derives Astro's `site` option from the host
@@ -59,6 +67,7 @@ package's `homepage`, enabling absolute canonical and social URLs:
 export default defineConfig({
   integrations: [
     website({
+      minimumVersion: "0.3.0",
       seo: {
         siteName: "Wima",
         siteDescription: "Wima documentation.",
@@ -149,7 +158,7 @@ export { collections } from "wima-docs-website-template/loaders";
 
 That keeps the host project on Astro's normal source layout. The integration injects the website routes, so there is no need to point `srcDir` at the package.
 
-The API docs route is generated with TypeDoc from the host library's source files. If the source directory contains an `index` entry point (`.js`, `.mjs`, `.cjs`, `.ts`, or `.tsx`), TypeDoc follows that public entry point; otherwise it documents the source files in the directory. By default it reads from `src/` and serves the docs at `/api`.
+The API docs are generated with TypeDoc from each Git tag's source files. If a tag's source directory contains an `index` entry point (`.js`, `.mjs`, `.cjs`, `.ts`, or `.tsx`), TypeDoc follows that public entry point; otherwise it documents the source files in the directory. By default it reads from `src/`, and the API pages are served under `/<version>/api/`.
 
 The host project must provide TypeScript because TypeDoc uses the host project's `tsconfig.json` (or `.configs/tsconfig.lib.json` when present) to resolve JavaScript and JSDoc types.
 

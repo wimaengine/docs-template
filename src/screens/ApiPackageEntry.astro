@@ -1,7 +1,6 @@
 ---
 import { render } from "astro:content";
 import { rootPackageName } from "@configs/project.ts";
-import { sidebarTabs } from "@configs";
 import DocLayout from "@layouts/DocLayout.astro";
 import ApiSurface from "../components/ApiSurface.astro";
 import type { ApiPackageCollectionEntry } from "../types.ts";
@@ -19,7 +18,6 @@ const { Content, headings } = await render(entry);
   description={entry.data.description}
   image={entry.data.ogImage}
   noindex={entry.data.noindex}
-  tabs={sidebarTabs}
   headings={headings}
   type="article"
 >

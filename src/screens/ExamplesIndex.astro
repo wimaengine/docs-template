@@ -1,18 +1,23 @@
 ---
 import { Folder } from "@lucide/astro";
 import { rootPackageName } from "@configs/project.ts";
-import { sidebarTabs } from "@configs";
 import DocLayout from "@layouts/DocLayout.astro";
-import { getExamplesRoutePath } from "../config/site.ts";
+import { getExampleEntryRoute, getExamplesRoutePath, getSiteVersionRoute } from "../config/site.ts";
 import { withBase } from "../utils/url.ts";
 import type { ExampleTreeNode } from "../utils/examples.ts";
 interface Props {
+  version: string;
   nodes: ExampleTreeNode[];
   examples: ExampleTreeNode["examples"];
   folderPath?: string;
 }
 
-const { nodes, examples, folderPath } = Astro.props as Props;
+const { version, nodes, examples, folderPath } = Astro.props as Props;
+const examplesRoot = getSiteVersionRoute(version, getExamplesRoutePath());
+
+function folderRoute(folderPath: string): string {
+  return getSiteVersionRoute(version, getExamplesRoutePath("folder", folderPath));
+}
 
 function formatLabel(value: string): string {
   return value
@@ -29,16 +34,16 @@ const crumbs = folderPath?.split("/").filter(Boolean) ?? [];
 const folderExampleCount = examples.length + nodes.reduce((total, node) => total + countExamples(node), 0);
 ---
 
-<DocLayout title={`${folderPath ? `${formatLabel(crumbs.at(-1) ?? "")} | ` : ""}Examples | ${rootPackageName}`} tabs={sidebarTabs}>
+<DocLayout title={`${folderPath ? `${formatLabel(crumbs.at(-1) ?? "")} | ` : ""}Examples | ${rootPackageName}`}>
   <nav class="example-breadcrumbs" aria-label="Breadcrumb">
-    <a href={withBase(getExamplesRoutePath())}>Examples</a>
+    <a href={withBase(examplesRoot)}>Examples</a>
     {crumbs.map((crumb, index) => (
       <>
         <span aria-hidden="true">/</span>
         {index === crumbs.length - 1 ? (
           <span aria-current="page">{formatLabel(crumb)}</span>
         ) : (
-          <a href={withBase(getExamplesRoutePath("folder", crumbs.slice(0, index + 1).join("/")))}>{formatLabel(crumb)}</a>
+          <a href={withBase(folderRoute(crumbs.slice(0, index + 1).join("/")))}>{formatLabel(crumb)}</a>
         )}
       </>
     ))}
@@ -48,13 +53,13 @@ const folderExampleCount = examples.length + nodes.reduce((total, node) => total
 
   <div class="examples-grid">
     {nodes.map((node) => (
-      <a class="example-card folder-card" href={withBase(getExamplesRoutePath("folder", node.path))}>
+      <a class="example-card folder-card" href={withBase(folderRoute(node.path))}>
         <Folder class="folder-icon" aria-hidden="true" />
         <span>{formatLabel(node.label)}</span>
       </a>
     ))}
     {examples.map((example) => (
-      <a class="example-card" href={withBase(getExamplesRoutePath(example.slug))}>
+      <a class="example-card" href={withBase(getExampleEntryRoute({ id: example.slug }))}>
         <img src={withBase("/images/uv.jpg")} alt="" loading="lazy" />
         <span>{example.title}</span>
       </a>

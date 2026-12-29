@@ -1,0 +1,23 @@
+---
+import DocLayout from "../layouts/DocLayout.astro";
+import { rootPackageName } from "../config/project.ts";
+import type { IntroCollectionEntry } from "../types.ts";
+
+interface Props {
+  entry: IntroCollectionEntry;
+  Content: any;
+  headings: Array<{ depth: number; slug: string; text: string }>;
+}
+
+const { entry, Content, headings } = Astro.props as Props;
+---
+
+<DocLayout
+  title={entry.data.title ?? rootPackageName}
+  description={entry.data.description}
+  image={entry.data.ogImage}
+  noindex={entry.data.noindex}
+  headings={headings}
+>
+  <Content />
+</DocLayout>

@@ -20,9 +20,10 @@ interface MemberBucket {
 
 interface Props {
   members: JSONOutput.DeclarationReflection[];
+  sourceBranch?: string;
 }
 
-const { members } = Astro.props as Props;
+const { members, sourceBranch } = Astro.props as Props;
 
 function createBucket(
   id: MemberBucket["id"],
@@ -89,7 +90,7 @@ function shouldShowMemberKind(member: JSONOutput.DeclarationReflection): boolean
 
 function getMemberSourceUrl(member: JSONOutput.DeclarationReflection): string | null {
   const source = member.sources?.[0];
-  return source ? getSourceUrl(source.fileName, source.line) : null;
+  return source ? getSourceUrl(source.fileName, source.line, sourceBranch) : null;
 }
 ---
 

@@ -1,5 +1,6 @@
 ---
-import { sidebarTabs } from "@configs";
+import { getSidebarTabs } from "@configs/navigation.ts";
+import { getSiteVersions } from "@configs/site.ts";
 import type { NavTab } from "@configs/navigation";
 
 interface GuideLink {
@@ -30,7 +31,8 @@ function flattenGuideTabs(tabs: NavTab[], links: GuideLink[] = []): GuideLink[] 
   return links;
 }
 
-const guideTab = (sidebarTabs as NavTab[]).find((tab) => tab.label === "Guide");
+const version = getSiteVersions().find((candidate) => Astro.url.pathname.split("/").includes(candidate));
+const guideTab = version ? getSidebarTabs(version).find((tab) => tab.label === "Guide") : undefined;
 const guideLinks = flattenGuideTabs(guideTab?.children ?? []);
 const currentPath = normalizePath(Astro.url.pathname);
 const currentIndex = guideLinks.findIndex((link) => normalizePath(link.href) === currentPath);

@@ -1,9 +1,13 @@
+import path from "node:path";
 import {
   getApiEntryRoute,
   getApiPackageRoute,
-  getExamplesRoutePath,
-  getGuideEntryRoute
+  getExampleEntryRoute,
+  getGuideEntryRoute,
+  getSiteVersionRoute,
+  splitVersionedId
 } from "./site.ts";
+import { projectRootDir } from "./project.ts";
 import type { JSONOutput } from "typedoc";
 import type { ContentLinkEntry } from "../types.ts";
 import { addLink, addLinks, getLink } from "./link-map.ts";
@@ -11,11 +15,16 @@ import { getReflectionMemberAnchor } from "../utils/typedoc.ts";
 
 export { addLink, addLinks, getLink };
 
+function getContentAlias(filePath: string): string {
+  return path.isAbsolute(filePath) ? filePath : path.resolve(projectRootDir, filePath);
+}
+
 export function addIntroLinks(entries: ContentLinkEntry[]): void {
   const links: Array<[string, string]> = [];
 
   for (const entry of entries) {
-    links.push([entry.filePath!, "/"]);
+    const { version } = splitVersionedId(entry.id);
+    links.push([getContentAlias(entry.filePath!), getSiteVersionRoute(version)]);
   }
 
   addLinks(links);
@@ -26,7 +35,7 @@ export function addGuideLinks(entries: ContentLinkEntry[]): void {
 
   for (const entry of entries) {
     const route = getGuideEntryRoute(entry);
-    links.push([entry.filePath!, route]);
+    links.push([getContentAlias(entry.filePath!), route]);
   }
 
   addLinks(links);
@@ -36,8 +45,8 @@ export function addExampleLinks(entries: ContentLinkEntry[]): void {
   const links: Array<[string, string]> = [];
 
   for (const entry of entries) {
-    const route = getExamplesRoutePath(entry.id);
-    links.push([entry.filePath!, route]);
+    const route = getExampleEntryRoute(entry);
+    links.push([getContentAlias(entry.filePath!), route]);
   }
 
   addLinks(links);
@@ -52,7 +61,7 @@ export function addApiPackageLinks(entries: ContentLinkEntry[]): void {
     }
 
     const route = getApiPackageRoute(entry);
-    links.push([entry.filePath, route]);
+    links.push([getContentAlias(entry.filePath), route]);
   }
 
   addLinks(links);
@@ -114,7 +123,7 @@ function addReflectionLinks(
   }
 }
 
-export function addApiLinks(entries: Array<{ data: JSONOutput.SomeReflection }>): void {
+export function addApiLinks(entries: Array<{ id: string; data: JSONOutput.SomeReflection }>): void {
   const links: Array<[string, string]> = [];
 
   for (const entry of entries) {

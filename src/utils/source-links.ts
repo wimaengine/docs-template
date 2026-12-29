@@ -106,18 +106,15 @@ function getRepositoryPath(sourceFilePath: string, packageInfo: PackageInfo): st
   return relativePath.startsWith("..") ? null : relativePath;
 }
 
-export function getSourceUrl(sourcePath: string | undefined, line?: number): string | null {
+export function getSourceUrl(sourcePath: string | undefined, line?: number, branch?: string): string | null {
   if (!sourcePath) {
     return null;
   }
   const sourceFilePath = resolveSourcePath(sourcePath);
-
-  if (!sourceFilePath) {
-    return null;
-  }
-
-  const packageInfo = findPackageInfo(sourceFilePath);
-  const repositoryPath = packageInfo && getRepositoryPath(sourceFilePath, packageInfo);
+  const packageInfo = sourceFilePath ? findPackageInfo(sourceFilePath) : readPackageInfo(projectRootDir);
+  const repositoryPath = sourceFilePath && packageInfo
+    ? getRepositoryPath(sourceFilePath, packageInfo)
+    : path.normalize(sourcePath).replaceAll("\\", "/").replace(/^\.\//, "");
 
   if (!packageInfo?.repositoryUrl || !repositoryPath) {
     return null;
@@ -127,7 +124,7 @@ export function getSourceUrl(sourcePath: string | undefined, line?: number): str
     .split("/")
     .map((segment) => encodeURIComponent(segment))
     .join("/");
-  const encodedBranch = getWebsiteConfig().sourceBranch
+  const encodedBranch = (branch ?? getWebsiteConfig().sourceBranch)
     .split("/")
     .map((segment) => encodeURIComponent(segment))
     .join("/");

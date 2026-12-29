@@ -189,15 +189,16 @@ export async function getStaticPaths() {
 
   return examples.map((entry) => ({
     params: {
-      slug: entry.id
+      version: entry.id.split("/")[0],
+      slug: entry.id.split("/").slice(1).join("/")
     }
   }));
 }
 
 export const GET: APIRoute = async ({ params }) => {
   const examples = (await getCollection("examples")) as ExampleCollectionEntry[];
-  const slug = params.slug ?? "";
-  const exampleEntry = examples.find((entry) => entry.id === slug);
+  const id = [params.version, params.slug].filter(Boolean).join("/");
+  const exampleEntry = examples.find((entry) => entry.id === id);
 
   if (!exampleEntry) {
     return new Response("Not found", { status: 404 });

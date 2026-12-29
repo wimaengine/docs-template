@@ -20,6 +20,7 @@ export function createExampleTree(examples: ExampleCollectionEntry[]): ExampleTr
 
   for (const entry of examples) {
     const segments = entry.id.split("/").filter(Boolean);
+    segments.shift();
     segments.pop();
     let node = root;
 

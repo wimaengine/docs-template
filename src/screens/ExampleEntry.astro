@@ -1,10 +1,9 @@
 ---
 import { Code } from "astro:components";
 import { rootPackageName } from "@configs/project.ts";
-import { sidebarTabs } from "@configs";
 import DocLayout from "@layouts/DocLayout.astro";
 import { withBase } from "../utils/url.ts";
-import { getExamplesRoutePath } from "../config/site.ts";
+import { getExamplesRoutePath, getSiteTagName, getSiteVersionRoute } from "../config/site.ts";
 import SourceLink from "../components/SourceLink.astro";
 import { getSourceUrl } from "../utils/source-links.ts";
 import type { ExampleCollectionEntry } from "../types.ts";
@@ -16,17 +15,17 @@ interface Props {
 
 const { entry, sampleUrl } = Astro.props as Props;
 const title = entry.data.title;
-const sourceUrl = getSourceUrl(entry.filePath, 1);
+const version = entry.id.split("/")[0];
+const sourceUrl = getSourceUrl(entry.filePath, 1, getSiteTagName(version));
 ---
 
 <DocLayout
   title={`${title} | ${rootPackageName}`}
   description={`Interactive ${title} example for ${rootPackageName}.`}
-  tabs={sidebarTabs}
   type="article"
 >
   <div class="example-frame">
-    <a href={withBase(getExamplesRoutePath())}>← Back to examples</a>
+    <a href={withBase(getSiteVersionRoute(version, getExamplesRoutePath()))}>← Back to examples</a>
     <h1 style="text-align:center">{title}</h1>
     <a class="example-link" href={sampleUrl} target="_blank" rel="noreferrer">
       Open as a stand-alone example

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getGuideContentDir, getGuideRoutePath, getIntroContentPath } from "../config/site.ts";
+import { getApiRoutePath, getExamplesRoutePath, getGuideContentDir, getGuideRoutePath, getIntroContentPath, getSiteVersionRoute, getSiteVersions } from "../config/site.ts";
 import { getLink } from "../config/link-map.ts";
 import { projectRootDir } from "../config/project.ts";
 import { resolveSiteLink } from "../config/links.ts";
@@ -55,6 +55,28 @@ function getProjectRelativePath(filePath: string): string | undefined {
   return relativePath.split(path.sep).join("/");
 }
 
+function getSourceVersion(sourceFilePath: string): string | undefined {
+  const segments = sourceFilePath.split(path.sep);
+  return getSiteVersions().find((version) => segments.includes(version));
+}
+
+function resolveScopedSiteLink(value: string, sourceFilePath: string): string {
+  if (!value.startsWith("/") || value.startsWith("//")) return resolveSiteLink(value);
+  const version = getSourceVersion(sourceFilePath);
+  if (!version) return resolveSiteLink(value);
+
+  const { hash, pathname, query } = splitLink(value);
+  if (pathname === "/") {
+    return appendLinkSuffix(getSiteVersionRoute(version), query, hash);
+  }
+
+  const siteRoots = [getGuideRoutePath(), getExamplesRoutePath(), getApiRoutePath()];
+  if (siteRoots.some((root) => pathname === root || pathname.startsWith(`${root}/`))) {
+    return appendLinkSuffix(getSiteVersionRoute(version, pathname), query, hash);
+  }
+  return resolveSiteLink(value);
+}
+
 function getGuideRouteTargetPath(pathname: string, sourceFilePath: string): string {
   const guideDirectory = path.resolve(getGuideContentDir());
   const directTargetPath = path.resolve(path.dirname(sourceFilePath), decodeURIComponent(pathname));
@@ -91,13 +113,13 @@ function resolveProjectLink(value: string, sourcePath: string | URL | undefined)
 
   const { hash, pathname, query } = splitLink(value);
   if (!pathname || pathname.startsWith("/")) {
-    return resolveSiteLink(value);
+    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
   }
 
   const sourceFilePath = resolveSourcePath(sourcePath);
   const targetFilePath = path.resolve(path.dirname(sourceFilePath), decodeURIComponent(pathname));
   const targetPath = getProjectRelativePath(targetFilePath);
-  const route = targetPath ? getLink(targetPath) : undefined;
+  const route = getLink(targetFilePath) ?? (targetPath ? getLink(targetPath) : undefined);
 
   return route ? appendLinkSuffix(route, query, hash) : resolveSiteLink(value);
 }
@@ -109,7 +131,7 @@ function resolveIntroLink(value: string, sourcePath: string | URL | undefined): 
 
   const { hash, pathname, query } = splitLink(value);
   if (!pathname || pathname.startsWith("/")) {
-    return resolveSiteLink(value);
+    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
   }
 
   const sourceFilePath = resolveSourcePath(sourcePath);
@@ -120,7 +142,7 @@ function resolveIntroLink(value: string, sourcePath: string | URL | undefined): 
   }
 
   const targetFilePath = getGuideRouteTargetPath(pathname, sourceFilePath);
-  const route = getIntroTargetRoute(targetFilePath);
+  const route = getIntroTargetRoute(targetFilePath) ?? getLink(targetFilePath);
 
   return route ? appendLinkSuffix(route, query, hash) : resolveProjectLink(value, sourcePath);
 }
@@ -132,7 +154,7 @@ export function resolveGuideLink(value: string, sourcePath?: string | URL): stri
 
   const { hash, pathname, query } = splitLink(value);
   if (!pathname || pathname.startsWith("/")) {
-    return resolveSiteLink(value);
+    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
   }
 
   const guideDirectory = path.resolve(getGuideContentDir());
@@ -144,7 +166,7 @@ export function resolveGuideLink(value: string, sourcePath?: string | URL): stri
   }
 
   const targetPath = getProjectRelativePath(targetFilePath);
-  const exactRoute = targetPath ? getLink(targetPath) : undefined;
+  const exactRoute = getLink(targetFilePath) ?? (targetPath ? getLink(targetPath) : undefined);
 
   if (exactRoute) {
     return appendLinkSuffix(exactRoute, query, hash);

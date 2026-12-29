@@ -1,6 +1,5 @@
 ---
 import { rootPackageName } from "@configs/project.ts";
-import { sidebarTabs } from "@configs";
 import DocLayout from "@layouts/DocLayout.astro";
 import ApiSurface from "../components/ApiSurface.astro";
 ---
@@ -8,7 +7,6 @@ import ApiSurface from "../components/ApiSurface.astro";
 <DocLayout
   title={`API | ${rootPackageName}`}
   description={`API reference for ${rootPackageName}.`}
-  tabs={sidebarTabs}
 >
   <ApiSurface blank />
 </DocLayout>

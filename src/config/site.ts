@@ -1,9 +1,11 @@
 import path from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { projectRootDir, rootPackageName } from "./project.ts";
 import type { JSONOutput } from "typedoc";
 import { getReflectionCategory, getReflectionKindSlug } from "../utils/typedoc.ts";
 
 export interface WebsiteConfigOptions {
+  minimumVersion?: string;
   seo?: WebsiteSeoOptions;
   guideRoute?: string;
   examplesRoute?: string;
@@ -105,6 +107,7 @@ export type ApiEntryRouteResolver = (
 ) => string;
 
 export interface WebsiteConfig {
+  minimumVersion?: string;
   seo: {
     siteName: string;
     siteDescription: string;
@@ -200,6 +203,7 @@ function defaultApiEntryRoute(_path: string, reflection: JSONOutput.DeclarationR
 }
 
 const defaultWebsiteConfig: Readonly<WebsiteConfig> = Object.freeze({
+  minimumVersion: undefined,
   seo: {
     siteName: rootPackageName,
     siteDescription: `${rootPackageName} documentation`,
@@ -270,6 +274,49 @@ function normalizeSourceBranch(value: string | undefined, fallback: string): str
 function normalizeOptionalText(value: string | undefined): string | undefined {
   const normalized = value?.trim();
   return normalized || undefined;
+}
+
+function normalizeMinimumVersion(value: string | undefined): string | undefined {
+  const normalized = value?.trim().replace(/^v/, "");
+  if (!normalized) return undefined;
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(normalized)) {
+    throw new Error(`minimumVersion must be a semantic version such as "0.3.0"; received "${value}".`);
+  }
+  return normalized;
+}
+
+function compareVersions(left: string, right: string): number {
+  const parse = (version: string) => {
+    const [, major, minor, patch, prerelease = ""] = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/)!;
+    return { numbers: [Number(major), Number(minor), Number(patch)], prerelease };
+  };
+  const a = parse(left);
+  const b = parse(right);
+
+  for (let index = 0; index < a.numbers.length; index += 1) {
+    const difference = a.numbers[index] - b.numbers[index];
+    if (difference !== 0) return difference;
+  }
+
+  if (!a.prerelease || !b.prerelease) {
+    return a.prerelease ? -1 : b.prerelease ? 1 : 0;
+  }
+
+  const aParts = a.prerelease.split(".");
+  const bParts = b.prerelease.split(".");
+  for (let index = 0; index < Math.max(aParts.length, bParts.length); index += 1) {
+    const aPart = aParts[index];
+    const bPart = bParts[index];
+    if (aPart === undefined) return -1;
+    if (bPart === undefined) return 1;
+    if (aPart === bPart) continue;
+    const aNumeric = /^\d+$/.test(aPart);
+    const bNumeric = /^\d+$/.test(bPart);
+    if (aNumeric && bNumeric) return Number(aPart) - Number(bPart);
+    if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+    return aPart < bPart ? -1 : 1;
+  }
+  return 0;
 }
 
 function resolveSeo(options: WebsiteSeoOptions = {}): WebsiteConfig["seo"] {
@@ -343,6 +390,7 @@ function resolveWebsiteConfig(
   { apiEntryRoute: registeredApiEntryRoute }: { apiEntryRoute?: ApiEntryRouteResolver } = {}
 ): WebsiteConfig {
   const config = {
+    minimumVersion: normalizeMinimumVersion(options.minimumVersion),
     seo: resolveSeo(options.seo),
     guideRoute: normalizeRoutePath(options.guideRoute, defaultWebsiteConfig.guideRoute),
     examplesRoute: normalizeRoutePath(options.examplesRoute, defaultWebsiteConfig.examplesRoute),
@@ -458,11 +506,13 @@ function stripGuideOrderPrefix(value: string): string {
 }
 
 function getGuideEntryRoute(entry: { id: string; slug?: string }): string {
-  const raw = entry.slug ?? entry.id;
+  const { version, id } = splitVersionedId(entry.id);
+  const rawSlug = entry.slug ?? id;
+  const raw = rawSlug.startsWith(`${version}/`) ? rawSlug.slice(version.length + 1) : rawSlug;
   const cleaned = raw.replace(/\.[^/.]+$/, "");
 
   if (cleaned === "index") {
-    return getGuideRoutePath();
+    return getSiteVersionRoute(version, getWebsiteConfig().guideRoute);
   }
 
   const segments = cleaned
@@ -470,15 +520,98 @@ function getGuideEntryRoute(entry: { id: string; slug?: string }): string {
     .filter(Boolean)
     .map(stripGuideOrderPrefix);
 
-  return getGuideRoutePath(...segments);
+  return getSiteVersionRoute(version, getWebsiteConfig().guideRoute, ...segments);
 }
 
 function getExamplesRoutePath(...segments: string[]): string {
   return joinRoutePath(getWebsiteConfig().examplesRoute, ...segments);
 }
 
+function getExampleEntryRoute(entry: { id: string }): string {
+  const { version, id } = splitVersionedId(entry.id);
+  return getSiteVersionRoute(version, getWebsiteConfig().examplesRoute, id);
+}
+
+function getExampleSampleRoute(entry: { id: string }): string {
+  return joinRoutePath(getExampleEntryRoute(entry), "example.html");
+}
+
 function getApiRoutePath(...segments: string[]): string {
   return joinRoutePath(getWebsiteConfig().apiRoute, ...segments);
+}
+
+function getSiteVersionRoute(version: string, ...segments: string[]): string {
+  return joinRoutePath(version, ...segments);
+}
+
+function splitVersionedId(id: string): { version: string; id: string } {
+  const [version, ...segments] = id.split("/");
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`Versioned content entry "${id}" is missing a semantic version prefix.`);
+  }
+  return { version, id: segments.join("/") };
+}
+
+function getGitTagNames(): string[] {
+  let gitDirectory = path.join(projectRootDir, ".git");
+  if (!existsSync(gitDirectory)) return [];
+  if (!readdirSync(projectRootDir).includes(".git")) return [];
+
+  try {
+    if (!existsSync(path.join(gitDirectory, "refs"))) {
+      const gitFile = readFileSync(gitDirectory, "utf8");
+      const match = gitFile.match(/^gitdir:\s*(.+)$/m);
+      if (!match) return [];
+      gitDirectory = path.resolve(projectRootDir, match[1].trim());
+    }
+
+    const tags = new Set<string>();
+    const refsDirectory = path.join(gitDirectory, "refs", "tags");
+    function collect(directory: string, prefix = ""): void {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) collect(fullPath, name);
+        else tags.add(name);
+      }
+    }
+    if (existsSync(refsDirectory)) collect(refsDirectory);
+
+    const packedRefs = path.join(gitDirectory, "packed-refs");
+    if (existsSync(packedRefs)) {
+      for (const line of readFileSync(packedRefs, "utf8").split(/\r?\n/)) {
+        const match = line.match(/^[0-9a-f]+ refs\/tags\/(.+)$/i);
+        if (match) tags.add(match[1]);
+      }
+    }
+    return [...tags];
+  } catch {
+    return [];
+  }
+}
+
+let siteVersionTagsCache: Array<{ version: string; tag: string }> | undefined;
+
+function getSiteVersionTags(): Array<{ version: string; tag: string }> {
+  if (!siteVersionTagsCache) {
+    const versions = getGitTagNames()
+      .map((tag) => ({ version: tag.replace(/^v/, ""), tag }))
+      .filter(({ version }) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version));
+    const byVersion = new Map(versions.map((item) => [item.version, item]));
+    siteVersionTagsCache = [...byVersion.values()].sort((a, b) => compareVersions(a.version, b.version));
+  }
+  const minimumVersion = getWebsiteConfig().minimumVersion;
+  return minimumVersion
+    ? siteVersionTagsCache.filter(({ version }) => compareVersions(version, minimumVersion) >= 0)
+    : siteVersionTagsCache;
+}
+
+function getSiteVersions(): string[] {
+  return getSiteVersionTags().map(({ version }) => version);
+}
+
+function getSiteTagName(version: string): string | undefined {
+  return getSiteVersionTags().find((item) => item.version === version)?.tag;
 }
 
 function getApiPackageId(entry: { id: string }): string {
@@ -490,26 +623,28 @@ function getApiPackageId(entry: { id: string }): string {
 }
 
 function getApiPackageRoute(entry: { id: string }): string {
-  const packageId = getApiPackageId(entry);
+  const { version, id } = splitVersionedId(entry.id);
+  const packageId = getApiPackageId({ id });
 
   if (!packageId) {
     throw new Error(`API package entry "${entry.id}" did not produce a package route.`);
   }
 
-  return getApiRoutePath(packageId);
+  return getSiteVersionRoute(version, getWebsiteConfig().apiRoute, packageId);
 }
 
 function getApiEntryRouteContext(entry: ApiRouteEntry): ApiEntryRouteContext {
   return {
-    path: entry.id,
+    path: splitVersionedId(entry.id).id,
     reflection: entry.data,
     category: getReflectionCategory(entry.data)
   };
 }
 
 function getApiEntryRoute(entry: ApiRouteEntry): string {
-  const { path: entryPath, reflection, category } = getApiEntryRouteContext(entry);
-  const relativePath = getWebsiteConfig().apiEntryRoute(entryPath, reflection, category);
+  const { version } = splitVersionedId(entry.id);
+  const { path: routeEntryPath, reflection, category } = getApiEntryRouteContext(entry);
+  const relativePath = getWebsiteConfig().apiEntryRoute(routeEntryPath, reflection, category);
 
   const normalizedPath = relativePath.trim();
   const pathSegments = normalizedPath.split("/").filter(Boolean);
@@ -524,7 +659,7 @@ function getApiEntryRoute(entry: ApiRouteEntry): string {
     throw new Error("apiEntryRoute must return a relative path without a scheme, query, hash, or dot segments");
   }
 
-  return getApiRoutePath(normalizedPath);
+  return getSiteVersionRoute(version, getWebsiteConfig().apiRoute, normalizedPath);
 }
 
 function assertUniqueApiEntryRoutes(entries: ApiRouteEntry[]): void {
@@ -566,12 +701,18 @@ export {
   getApiPackageId,
   getApiPackageRoute,
   getApiRoutePath,
+  getSiteVersions,
+  getSiteTagName,
   getApiEntryRoute,
   getApiEntryRouteContext,
+  getExampleEntryRoute,
+  getExampleSampleRoute,
   getApiSourceDir,
+  getSiteVersionRoute,
   getExamplesContentDir,
   getExamplesRoutePath,
   getGuideEntryRoute,
+  splitVersionedId,
   getGuideContentDir,
   getGuideRoutePath,
   getIntroContentPath,

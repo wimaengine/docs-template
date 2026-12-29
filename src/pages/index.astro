@@ -1,27 +1,11 @@
 ---
-import { getCollection, render } from "astro:content";
-import { rootPackageName } from "@configs/project.ts";
-import { sidebarTabs } from "@configs";
-import DocLayout from "@layouts/DocLayout.astro";
-import type { IntroCollectionEntry } from "../types.ts";
+import { getSiteVersions, getSiteVersionRoute } from "@configs/site.ts";
+import { withBase } from "../utils/url.ts";
 
-const introEntries = (await getCollection("intro")) as IntroCollectionEntry[];
-const introEntry = introEntries[0];
-
-if (!introEntry) {
-  throw new Error("Missing introduction entry");
+const latestVersion = getSiteVersions().at(-1);
+if (!latestVersion) {
+  throw new Error("The docs site requires at least one semantic version Git tag.");
 }
 
-const { Content, headings } = await render(introEntry);
+return Astro.redirect(withBase(`${getSiteVersionRoute(latestVersion)}/`), 302);
 ---
-
-<DocLayout
-  title={rootPackageName}
-  description={introEntry.data.description}
-  image={introEntry.data.ogImage}
-  noindex={introEntry.data.noindex}
-  tabs={sidebarTabs}
-  headings={headings}
->
-  <Content />
-</DocLayout>

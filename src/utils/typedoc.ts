@@ -1,6 +1,25 @@
-import { ReflectionKind } from "typedoc";
 import type { JSONOutput } from "typedoc";
 import { getLink } from "../config/link-map.ts";
+
+const ReflectionKind: Record<string, number> = {
+  Enum: 8,
+  EnumMember: 16,
+  Variable: 32,
+  Function: 64,
+  Class: 128,
+  Interface: 256,
+  Constructor: 512,
+  Property: 1024,
+  Method: 2048,
+  CallSignature: 4096,
+  ConstructorSignature: 16384,
+  TypeAlias: 2097152,
+  Accessor: 262144
+} as const;
+
+const reflectionKindNames = new Map<number, string>(
+  Object.entries(ReflectionKind).map(([name, value]) => [value, name])
+);
 
 interface ParsedJSDocLink {
   target: string;
@@ -83,8 +102,7 @@ function normalizeMarkdown(value: string | undefined): string {
 }
 
 function getReflectionKindName(kind: number): string {
-  const name = ReflectionKind[kind];
-  return typeof name === "string" ? name : `Kind ${kind}`;
+  return reflectionKindNames.get(kind) ?? `Kind ${kind}`;
 }
 
 function getReflectionMemberBadge(kind: number): { letter: string; name: string } | null {

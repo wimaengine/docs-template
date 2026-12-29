@@ -2,11 +2,8 @@ import { defineCollection, z } from "astro:content";
 import type { DataEntry } from "astro:content";
 import {
   glob,
-  type DataStore,
   type Loader,
-  type LoaderContext,
-  type MetaStore,
-  type ParseDataOptions
+  type LoaderContext
 } from "astro/loaders";
 import {
   Application,
@@ -15,8 +12,12 @@ import {
   type ProjectReflection,
   type TypeDocOptions
 } from "typedoc";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { projectRootDir } from "./config/project.ts";
 import {
   addApiLinks,
@@ -25,7 +26,9 @@ import {
   addGuideLinks,
   addIntroLinks
 } from "./config/links.ts";
-import { getApiSourceDir, getExamplesContentDir, getGuideContentDir, getIntroContentPath } from "./config/site.ts";
+import { getApiSourceDir, getExamplesContentDir, getGuideContentDir, getIntroContentPath, getSiteTagName, getSiteVersions } from "./config/site.ts";
+
+const runFile = promisify(execFile);
 
 interface ApiLoaderEntry {
   id: string;
@@ -33,11 +36,9 @@ interface ApiLoaderEntry {
   filePath: string;
 }
 
-interface DeferredGlobLoaderOptions {
+interface VersionedGlobLoaderOptions {
   getBase: () => string;
   getPattern: () => string;
-  onStart?: () => void;
-  onEntry?: (entry: DataEntry) => void;
   onEntries?: (entries: DataEntry[]) => void;
 }
 
@@ -51,16 +52,6 @@ interface ExampleEntry {
   };
 }
 
-interface ExampleSyncContext {
-  examplesRoot: string;
-  parseData: <TData extends Record<string, unknown>>(
-    options: ParseDataOptions<TData>
-  ) => Promise<TData>;
-  store: DataStore;
-  meta: MetaStore;
-  generateDigest: (data: Record<string, unknown> | string) => string;
-}
-
 const apiSourceExtensions = new Set([".cjs", ".js", ".jsx", ".mjs", ".ts", ".tsx"]);
 const supportedApiKinds = new Set([
   ReflectionKind.Class,
@@ -71,11 +62,6 @@ const supportedApiKinds = new Set([
   ReflectionKind.TypeAlias
 ]);
 
-function toDisplayPath(filePath: string): string {
-  const relativePath = path.relative(projectRootDir, filePath).split(path.sep).join("/");
-  return relativePath.startsWith("..") ? relativePath : `/${relativePath}`;
-}
-
 function toTitle(value: string): string {
   return value
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -83,43 +69,46 @@ function toTitle(value: string): string {
     .replace(/\b\w/g, (match) => match.toUpperCase());
 }
 
-function createDeferredGlobLoader({
-  getBase,
-  getPattern,
-  onStart,
-  onEntry,
-  onEntries
-}: DeferredGlobLoaderOptions): Loader {
+function createVersionedGlobLoader({ getBase, getPattern, onEntries }: VersionedGlobLoaderOptions): Loader {
   return {
-    name: "glob-loader",
+    name: "versioned-glob-loader",
     async load(context: LoaderContext): Promise<void> {
-      // The integration sets the host project's content paths while Astro
-      // evaluates astro.config.*. Resolve them only when Astro runs the
-      // loader, because content.config.* can be evaluated first.
-      const loader = glob({
-        pattern: getPattern(),
-        base: getBase(),
-        deferRender: true
-      });
-
-      onStart?.();
-      const store = new Proxy(context.store, {
-        get(target, property, receiver) {
-          if (property === "set") {
-            return (entry: DataEntry) => {
-              const result = target.set(entry);
-              onEntry?.(entry);
-              return result;
-            };
-          }
-
-          return Reflect.get(target, property, receiver);
+      context.store.clear();
+      const entries: DataEntry[] = [];
+      for (const { version, root } of await getVersionSnapshots()) {
+        const base = path.resolve(root, path.relative(projectRootDir, getBase()));
+        try {
+          await stat(base);
+        } catch {
+          continue;
         }
-      });
 
-      await loader.load({ ...context, store });
-
-      const entries = context.store.values();
+        const loader = glob({ pattern: getPattern(), base, deferRender: true });
+        const store = new Proxy(context.store, {
+          get(target, property, receiver) {
+            if (property === "keys") {
+              return () => [...target.keys()]
+                .filter((id) => id.startsWith(`${version}/`))
+                .map((id) => id.slice(version.length + 1));
+            }
+            if (property === "get") {
+              return (id: string) => target.get(`${version}/${id}`);
+            }
+            if (property === "delete") {
+              return (id: string) => target.delete(`${version}/${id}`);
+            }
+            if (property === "set") {
+              return (entry: DataEntry) => {
+                const versionedEntry = { ...entry, id: `${version}/${entry.id}` };
+                entries.push(versionedEntry);
+                return target.set(versionedEntry);
+              };
+            }
+            return Reflect.get(target, property, receiver);
+          }
+        });
+        await loader.load({ ...context, store });
+      }
       onEntries?.(entries);
     }
   };
@@ -147,85 +136,6 @@ async function collectExampleFiles(dir: string, root: string): Promise<string[]>
   }
 
   return files;
-}
-
-// Manual directory scans need explicit watcher wiring. Built-in loaders like
-// `glob()` auto-watch, but these JS examples are loaded as raw source strings.
-async function syncExampleEntries({
-  examplesRoot,
-  parseData,
-  store,
-  meta,
-  generateDigest
-}: ExampleSyncContext): Promise<boolean> {
-  const relativePaths = (await collectExampleFiles(examplesRoot, examplesRoot)).sort((a, b) => a.localeCompare(b));
-  const entries = await Promise.all(
-    relativePaths.map(async (relativePath) => {
-      const normalizedPath = relativePath.split(path.sep).join("/");
-      const id = normalizedPath.replace(/\.js$/, "");
-      const segments = id.split("/");
-      const fileName = segments.at(-1) || "example";
-      const absoluteFilePath = path.join(examplesRoot, relativePath);
-      const storedFilePath = path.relative(projectRootDir, absoluteFilePath).split(path.sep).join("/");
-
-      let source: string;
-      try {
-        source = await readFile(absoluteFilePath, "utf-8");
-      } catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-          return null;
-        }
-
-        throw error;
-      }
-
-      return {
-        id,
-        filePath: storedFilePath,
-        data: {
-          title: toTitle(fileName),
-          filePath: toDisplayPath(absoluteFilePath),
-          source
-        }
-      };
-    })
-  );
-
-  const validEntries = entries
-    .filter((entry): entry is ExampleEntry => entry !== null)
-    .sort((a, b) => a.id.localeCompare(b.id));
-  addExampleLinks(validEntries);
-  const digest = generateDigest(JSON.stringify(validEntries));
-  const previousDigest = meta.get("examples-digest");
-
-  if (previousDigest === digest) {
-    return false;
-  }
-
-  const parsedEntries = await Promise.all(
-    validEntries.map(async (entry) => ({
-      id: entry.id,
-      filePath: entry.filePath,
-      data: await parseData({
-        id: entry.id,
-        data: entry.data,
-        filePath: path.resolve(projectRootDir, entry.filePath)
-      })
-    }))
-  );
-
-  store.clear();
-
-  for (const entry of parsedEntries) {
-    store.set({
-      id: entry.id,
-      data: entry.data,
-      filePath: entry.filePath
-    });
-  }
-
-  meta.set("examples-digest", digest);
-  return true;
 }
 
 function isApiSourceFile(fileName: string): boolean {
@@ -459,10 +369,10 @@ async function getSourceText(filePath: string, sourceCache: Map<string, string>)
   return sourceCache.get(filePath)!;
 }
 
-async function getApiTsConfigPath(): Promise<string | undefined> {
+async function getApiTsConfigPath(rootDir = projectRootDir): Promise<string | undefined> {
   const candidates = [
-    path.resolve(projectRootDir, ".configs/tsconfig.lib.json"),
-    path.resolve(projectRootDir, "tsconfig.json")
+    path.resolve(rootDir, ".configs/tsconfig.lib.json"),
+    path.resolve(rootDir, "tsconfig.json")
   ];
 
   for (const candidate of candidates) {
@@ -477,15 +387,16 @@ async function getApiTsConfigPath(): Promise<string | undefined> {
   return undefined;
 }
 
-async function createApiProject(entryPoints: string[]): Promise<{ app: Application; project: ProjectReflection } | null> {
+async function createApiProject(entryPoints: string[], rootDir = projectRootDir, strategy: TypeDocOptions["entryPointStrategy"] = "resolve"): Promise<{ app: Application; project: ProjectReflection } | null> {
   const options: TypeDocOptions = {
     entryPoints,
-    entryPointStrategy: "resolve",
+    entryPointStrategy: strategy,
     excludeExternals: true,
+    compilerOptions: { allowJs: true, checkJs: false },
     logLevel: "Error",
     skipErrorChecking: true
   };
-  const tsconfig = await getApiTsConfigPath();
+  const tsconfig = await getApiTsConfigPath(rootDir);
 
   if (tsconfig) {
     options.tsconfig = tsconfig;
@@ -497,8 +408,7 @@ async function createApiProject(entryPoints: string[]): Promise<{ app: Applicati
   return project ? { app, project } : null;
 }
 
-async function loadApiEntries(): Promise<ApiLoaderEntry[]> {
-  const apiRoot = getApiSourceDir();
+async function loadApiEntries(apiRoot: string, rootDir: string, version: string): Promise<ApiLoaderEntry[]> {
   const relativePaths = (await collectSourceFiles(apiRoot, apiRoot))
     .map((relativePath) => relativePath.split(path.sep).join("/"))
     .sort((a, b) => a.localeCompare(b));
@@ -512,16 +422,18 @@ async function loadApiEntries(): Promise<ApiLoaderEntry[]> {
     const relativePath = path.relative(apiRoot, filePath).split(path.sep).join("/");
     return /^(?:index)\.(?:cjs|js|jsx|mjs|ts|tsx)$/.test(relativePath);
   });
-  const entryPoints = rootEntryPoint ? [rootEntryPoint] : filePaths;
-  const result = await createApiProject(entryPoints);
+  const moduleEntryPoints = filePaths.filter((filePath) => /(?:^|\/)index\.(?:cjs|js|jsx|mjs|ts|tsx)$/.test(filePath));
+  const entryPoints = rootEntryPoint ? [rootEntryPoint] : moduleEntryPoints.length > 0 ? moduleEntryPoints : filePaths;
+  const strategy = rootEntryPoint || await getApiTsConfigPath(rootDir) ? "resolve" : "expand";
+  const result = await createApiProject(entryPoints, rootDir, strategy);
 
   if (!result) {
-    throw new Error("TypeDoc could not create an API reflection model");
+    throw new Error(`TypeDoc could not create an API reflection model for ${version} from ${apiRoot}`);
   }
 
   const sourceFiles = [...new Set(filePaths)];
   const reflectionSourcePaths = collectReflectionSourcePaths(result.project.children);
-  const serializedProject = result.app.serializer.projectToObject(result.project, projectRootDir);
+  const serializedProject = result.app.serializer.projectToObject(result.project, rootDir);
   const reflections = collectTopLevelReflections(serializedProject.children);
   const entries = new Map<string, ApiLoaderEntry>();
   const sourceCache = new Map<string, string>();
@@ -553,7 +465,8 @@ async function loadApiEntries(): Promise<ApiLoaderEntry[]> {
     }
 
     const relativePath = path.relative(apiRoot, filePath).split(path.sep).join("/");
-    const id = getApiEntryId(relativePath, reflection);
+    const entryId = getApiEntryId(relativePath, reflection);
+    const id = `${version}/${entryId}`;
 
     if (!entries.has(id)) {
       entries.set(id, {
@@ -567,53 +480,113 @@ async function loadApiEntries(): Promise<ApiLoaderEntry[]> {
   return [...entries.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+interface VersionSnapshot {
+  version: string;
+  root: string;
+}
+
+let versionSnapshotsPromise: Promise<VersionSnapshot[]> | undefined;
+
+function getVersionSnapshots(): Promise<VersionSnapshot[]> {
+  versionSnapshotsPromise ??= (async () => {
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "wima-site-versions-"));
+    process.once("exit", () => rmSync(temporaryRoot, { recursive: true, force: true }));
+    const snapshots: VersionSnapshot[] = [];
+
+    for (const version of getSiteVersions()) {
+      const tag = getSiteTagName(version);
+      if (!tag) continue;
+      const versionRoot = path.join(temporaryRoot, version);
+      const archivePath = path.join(temporaryRoot, `${version}.tar`);
+      await mkdir(versionRoot, { recursive: true });
+      try {
+        await runFile("git", ["archive", "--format=tar", `--output=${archivePath}`, tag], {
+          cwd: projectRootDir
+        });
+        await runFile("tar", ["-xf", archivePath, "-C", versionRoot], { cwd: projectRootDir });
+        snapshots.push({ version, root: versionRoot });
+      } catch (error) {
+        console.warn(`Skipping Git tag ${tag}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    return snapshots;
+  })();
+  return versionSnapshotsPromise;
+}
+
+async function loadVersionedApiEntries(): Promise<ApiLoaderEntry[]> {
+  const output: ApiLoaderEntry[] = [];
+  for (const { version, root } of await getVersionSnapshots()) {
+    const configuredApiRoot = path.resolve(root, path.relative(projectRootDir, getApiSourceDir()));
+    let apiRoot = configuredApiRoot;
+    try {
+      await stat(configuredApiRoot);
+    } catch {
+      const historicalApiRoot = path.resolve(root, "src");
+      try {
+        await stat(historicalApiRoot);
+        apiRoot = historicalApiRoot;
+      } catch {
+        continue;
+      }
+    }
+    try {
+      const entries = await loadApiEntries(apiRoot, root, version);
+      output.push(...entries.map((entry) => ({
+        ...entry,
+        filePath: path.relative(root, entry.filePath).split(path.sep).join("/")
+      })));
+    } catch (error) {
+      console.warn(`Skipping API version ${version}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  return output;
+}
+
 const examples = defineCollection({
   loader: {
-    name: "examples-loader",
-    async load({ store, parseData, watcher, logger, meta, generateDigest }) {
-      const examplesRoot = getExamplesContentDir();
-
-      await syncExampleEntries({
-        examplesRoot,
-        parseData,
-        store,
-        meta,
-        generateDigest
-      });
-
-      if (!watcher) {
-        return;
-      }
-
-      watcher.add(examplesRoot);
-
-      let syncQueue = Promise.resolve();
-      const scheduleSync = () => {
-        syncQueue = syncQueue
-          .then(async () => {
-            const changed = await syncExampleEntries({
-              examplesRoot,
-              parseData,
-              store,
-              meta,
-              generateDigest
-            });
-            if (changed) {
-              logger.info("Reloaded examples");
+    name: "versioned-examples-loader",
+    async load({ store, parseData }) {
+      store.clear();
+      const entries: ExampleEntry[] = [];
+      for (const { version, root } of await getVersionSnapshots()) {
+        const examplesRoot = path.resolve(root, path.relative(projectRootDir, getExamplesContentDir()));
+        try {
+          await stat(examplesRoot);
+        } catch {
+          continue;
+        }
+        const relativePaths = (await collectExampleFiles(examplesRoot, examplesRoot)).sort((a, b) => a.localeCompare(b));
+        for (const relativePath of relativePaths) {
+          const normalizedPath = relativePath.split(path.sep).join("/");
+          const id = `${version}/${normalizedPath.replace(/\.js$/, "")}`;
+          const fileName = normalizedPath.split("/").at(-1)?.replace(/\.js$/, "") || "example";
+          const absoluteFilePath = path.join(examplesRoot, relativePath);
+          const source = await readFile(absoluteFilePath, "utf8");
+          entries.push({
+            id,
+            filePath: path.relative(
+              projectRootDir,
+              path.resolve(getExamplesContentDir(), normalizedPath)
+            ).split(path.sep).join("/"),
+            data: {
+              title: toTitle(fileName),
+              filePath: `/${path.relative(root, absoluteFilePath).split(path.sep).join("/")}`,
+              source
             }
-          })
-          .catch((error) => {
-            logger.error(
-              `Failed to reload examples: ${error instanceof Error ? error.message : String(error)}`
-            );
           });
-
-        return syncQueue;
-      };
-
-      watcher.on("add", scheduleSync);
-      watcher.on("change", scheduleSync);
-      watcher.on("unlink", scheduleSync);
+        }
+      }
+      addExampleLinks(entries);
+      for (const entry of entries) {
+        store.set({
+          id: entry.id,
+          filePath: entry.filePath,
+          data: await parseData({ id: entry.id, data: entry.data, filePath: path.resolve(projectRootDir, entry.filePath) })
+        });
+      }
     }
   },
   schema: z.object({
@@ -627,7 +600,7 @@ const api = defineCollection({
   loader: {
     name: "api-loader",
     async load({ store, parseData }) {
-      const entries = await loadApiEntries();
+      const entries = await loadVersionedApiEntries();
 
       store.clear();
       addApiLinks(entries);
@@ -638,9 +611,9 @@ const api = defineCollection({
           data: await parseData({
             id: entry.id,
             data: entry.data,
-            filePath: entry.filePath
+            filePath: path.resolve(projectRootDir, entry.filePath)
           }),
-          filePath: path.relative(projectRootDir, entry.filePath).split(path.sep).join("/")
+          filePath: entry.filePath
         });
       }
     }
@@ -653,7 +626,7 @@ const api = defineCollection({
 });
 
 const guide = defineCollection({
-  loader: createDeferredGlobLoader({
+  loader: createVersionedGlobLoader({
     getBase: getGuideContentDir,
     getPattern: () => "**/*.md",
     onEntries: addGuideLinks
@@ -667,7 +640,7 @@ const guide = defineCollection({
 });
 
 const apiPackages = defineCollection({
-  loader: createDeferredGlobLoader({
+  loader: createVersionedGlobLoader({
     getBase: getApiSourceDir,
     getPattern: () => "*/README.md",
     onEntries: addApiPackageLinks
@@ -681,7 +654,7 @@ const apiPackages = defineCollection({
 });
 
 const intro = defineCollection({
-  loader: createDeferredGlobLoader({
+  loader: createVersionedGlobLoader({
     getBase: () => path.dirname(getIntroContentPath()),
     getPattern: () => path.basename(getIntroContentPath()),
     onEntries: addIntroLinks
