@@ -52,12 +52,15 @@ export default defineConfig({
 `sourceBranch` controls the branch used by GitHub source links. It defaults to `main`.
 
 The entire documentation site is generated from each semantic version Git tag
-in the host repository (for example, `v0.4.0`). Each version has a site root
+in the host repository (for example, `v0.4.0`). If no semantic tags are
+available, the current workspace is generated as `dev`. Each version has a site root
 such as `/0.4.0/`, with its guide, examples, and API under that root. A version
 selector in the header switches between releases. Builds need the repository's
 Git tags available so the integration can read each tagged source snapshot.
 Set `minimumVersion` in `website()` options to omit older tags. The cutoff is
 inclusive: `minimumVersion: "0.3.0"` generates `0.3.0` and newer versions.
+When `HEAD` differs from the latest semantic tag, the site also generates a
+`dev` version from the current workspace.
 
 SEO metadata is configured at the website level and can be overridden by Markdown
 frontmatter. The integration derives Astro's `site` option from the host

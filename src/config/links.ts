@@ -16,8 +16,29 @@ import { getReflectionMemberAnchor } from "../utils/typedoc.ts";
 
 export { addLink, addLinks, getLink };
 
-function getContentAlias(filePath: string): string {
-  return path.isAbsolute(filePath) ? filePath : path.resolve(projectRootDir, filePath);
+function getContentAliases(filePath: string, version: string): string[] {
+  const absolutePath = path.isAbsolute(filePath) ? filePath : path.resolve(projectRootDir, filePath);
+  const projectRelativePath = path.relative(projectRootDir, absolutePath).split(path.sep).join("/");
+  const projectRelative = projectRelativePath &&
+    projectRelativePath !== ".." &&
+    !projectRelativePath.startsWith("../") &&
+    !path.isAbsolute(projectRelativePath);
+
+  if (version === "dev" && projectRelative) {
+    return [`${version}/${projectRelativePath}`, projectRelativePath];
+  }
+  if (projectRelative) {
+    return [`${version}/${projectRelativePath}`];
+  }
+  return [absolutePath];
+}
+
+function addContentLink(links: Array<[string, string]>, entry: ContentLinkEntry, route: string): void {
+  if (!entry.filePath) return;
+  const { version } = splitVersionedId(entry.id);
+  for (const alias of getContentAliases(entry.filePath, version)) {
+    links.push([alias, route]);
+  }
 }
 
 export function addIntroLinks(entries: ContentLinkEntry[]): void {
@@ -25,7 +46,7 @@ export function addIntroLinks(entries: ContentLinkEntry[]): void {
 
   for (const entry of entries) {
     const { version } = splitVersionedId(entry.id);
-    links.push([getContentAlias(entry.filePath!), getSiteVersionRoute(version)]);
+    addContentLink(links, entry, getSiteVersionRoute(version));
   }
 
   addLinks(links);
@@ -36,7 +57,7 @@ export function addGuideLinks(entries: ContentLinkEntry[]): void {
 
   for (const entry of entries) {
     const route = getGuideEntryRoute(entry);
-    links.push([getContentAlias(entry.filePath!), route]);
+    addContentLink(links, entry, route);
   }
 
   addLinks(links);
@@ -47,7 +68,7 @@ export function addExampleLinks(entries: ContentLinkEntry[]): void {
 
   for (const entry of entries) {
     const route = getExampleEntryRoute(entry);
-    links.push([getContentAlias(entry.filePath!), route]);
+    addContentLink(links, entry, route);
   }
 
   addLinks(links);
@@ -57,12 +78,8 @@ export function addApiPackageLinks(entries: ContentLinkEntry[]): void {
   const links: Array<[string, string]> = [];
 
   for (const entry of entries) {
-    if (!entry.filePath) {
-      continue;
-    }
-
     const route = getApiPackageRoute(entry);
-    links.push([getContentAlias(entry.filePath), route]);
+    addContentLink(links, entry, route);
   }
 
   addLinks(links);

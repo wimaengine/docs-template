@@ -52,7 +52,17 @@ function getProjectRelativePath(filePath: string): string | undefined {
 
 function getSourceVersion(sourceFilePath: string): string | undefined {
   const segments = sourceFilePath.split(path.sep);
-  return getSiteVersions().find((version) => segments.includes(version));
+  const versions = getSiteVersions();
+  const version = versions.find((candidate) => candidate !== "dev" && segments.includes(candidate));
+  if (version) return version;
+
+  const relativePath = path.relative(projectRootDir, sourceFilePath);
+  return versions.includes("dev") &&
+    relativePath !== "" &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+    ? "dev"
+    : undefined;
 }
 
 function resolveScopedSiteLink(value: string, sourceFilePath: string): string {

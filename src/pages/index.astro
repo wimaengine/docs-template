@@ -4,7 +4,7 @@ import { withBase } from "../utils/url.ts";
 
 const latestVersion = getSiteVersions().at(-1);
 if (!latestVersion) {
-  throw new Error("The docs site requires at least one semantic version Git tag.");
+  throw new Error("The docs site requires at least one generated version.");
 }
 
 return Astro.redirect(withBase(`${getSiteVersionRoute(latestVersion)}/`), 302);

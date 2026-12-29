@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectRootDir } from "./project.ts";
+import { versionSnapshotTempPrefix } from "./version-snapshots.ts";
 import { mdnTypeLinks } from "../utils/mdn.ts";
 
 type LinkMap = Record<string, string | null>;
@@ -67,8 +68,9 @@ function normalizeAlias(value: string): string {
     .replace(/\/+$/, "");
 
   const segments = alias.split("/");
-  const snapshotRootIndex = segments.findIndex((segment) => /^wima-site-versions-[^/]+$/.test(segment));
-  if (snapshotRootIndex >= 0 && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(segments[snapshotRootIndex + 1] ?? "")) {
+  const snapshotRootIndex = segments.findIndex((segment) => segment.startsWith(versionSnapshotTempPrefix) && segment.length > versionSnapshotTempPrefix.length);
+  const snapshotVersion = segments[snapshotRootIndex + 1] ?? "";
+  if (snapshotRootIndex >= 0 && (snapshotVersion === "dev" || /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(snapshotVersion))) {
     alias = segments.slice(snapshotRootIndex + 1).join("/");
   }
 

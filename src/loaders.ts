@@ -19,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { projectRootDir } from "./config/project.ts";
+import { versionSnapshotTempPrefix } from "./config/version-snapshots.ts";
 import {
   addApiLinks,
   addApiPackageLinks,
@@ -490,11 +491,16 @@ let versionSnapshotsPromise: Promise<VersionSnapshot[]> | undefined;
 
 function getVersionSnapshots(): Promise<VersionSnapshot[]> {
   versionSnapshotsPromise ??= (async () => {
-    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "wima-site-versions-"));
+    const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), versionSnapshotTempPrefix));
     process.once("exit", () => rmSync(temporaryRoot, { recursive: true, force: true }));
     const snapshots: VersionSnapshot[] = [];
 
     for (const version of getSiteVersions()) {
+      if (version === "dev") {
+        snapshots.push({ version, root: projectRootDir });
+        continue;
+      }
+
       const tag = getSiteTagName(version);
       if (!tag) continue;
       const versionRoot = path.join(temporaryRoot, version);

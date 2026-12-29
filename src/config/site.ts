@@ -1,5 +1,6 @@
 import path from "node:path";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { projectRootDir, rootPackageName } from "./project.ts";
 import type { JSONOutput } from "typedoc";
 import { getReflectionCategory, getReflectionKindSlug } from "../utils/typedoc.ts";
@@ -546,47 +547,150 @@ function getSiteVersionRoute(version: string, ...segments: string[]): string {
 
 function splitVersionedId(id: string): { version: string; id: string } {
   const [version, ...segments] = id.split("/");
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-    throw new Error(`Versioned content entry "${id}" is missing a semantic version prefix.`);
+  if (version !== "dev" && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`Versioned content entry "${id}" is missing a version prefix.`);
   }
   return { version, id: segments.join("/") };
 }
 
-function getGitTagNames(): string[] {
+interface GitReference {
+  objectId: string;
+  peeledId?: string;
+}
+
+function getGitDirectory(): string | undefined {
   let gitDirectory = path.join(projectRootDir, ".git");
-  if (!existsSync(gitDirectory)) return [];
-  if (!readdirSync(projectRootDir).includes(".git")) return [];
+  if (!existsSync(gitDirectory) || !readdirSync(projectRootDir).includes(".git")) return undefined;
 
   try {
     if (!existsSync(path.join(gitDirectory, "refs"))) {
       const gitFile = readFileSync(gitDirectory, "utf8");
       const match = gitFile.match(/^gitdir:\s*(.+)$/m);
-      if (!match) return [];
+      if (!match) return undefined;
       gitDirectory = path.resolve(projectRootDir, match[1].trim());
     }
+    return gitDirectory;
+  } catch {
+    return undefined;
+  }
+}
 
-    const tags = new Set<string>();
-    const refsDirectory = path.join(gitDirectory, "refs", "tags");
-    function collect(directory: string, prefix = ""): void {
-      for (const entry of readdirSync(directory, { withFileTypes: true })) {
-        const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-        const fullPath = path.join(directory, entry.name);
-        if (entry.isDirectory()) collect(fullPath, name);
-        else tags.add(name);
+function readGitReferences(gitDirectory: string): Map<string, GitReference> {
+  const references = new Map<string, GitReference>();
+  const refsDirectory = path.join(gitDirectory, "refs");
+
+  function collect(directory: string, prefix: string): void {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const name = `${prefix}/${entry.name}`;
+      const fullPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        collect(fullPath, name);
+      } else {
+        const objectId = readFileSync(fullPath, "utf8").trim().split(/\s+/)[0];
+        if (/^[0-9a-f]{40,64}$/i.test(objectId)) references.set(name, { objectId });
       }
     }
-    if (existsSync(refsDirectory)) collect(refsDirectory);
+  }
+  if (existsSync(refsDirectory)) collect(refsDirectory, "refs");
 
-    const packedRefs = path.join(gitDirectory, "packed-refs");
-    if (existsSync(packedRefs)) {
-      for (const line of readFileSync(packedRefs, "utf8").split(/\r?\n/)) {
-        const match = line.match(/^[0-9a-f]+ refs\/tags\/(.+)$/i);
-        if (match) tags.add(match[1]);
+  const packedRefs = path.join(gitDirectory, "packed-refs");
+  if (existsSync(packedRefs)) {
+    let previousRef: string | undefined;
+    for (const line of readFileSync(packedRefs, "utf8").split(/\r?\n/)) {
+      const refMatch = line.match(/^([0-9a-f]{40,64}) (refs\/\S+)$/i);
+      const peeledMatch = line.match(/^\^([0-9a-f]{40,64})$/i);
+      if (refMatch) {
+        references.set(refMatch[2], { objectId: refMatch[1] });
+        previousRef = refMatch[2];
+      } else if (peeledMatch && previousRef) {
+        const reference = references.get(previousRef);
+        if (reference) references.set(previousRef, { ...reference, peeledId: peeledMatch[1] });
+      } else if (line && !line.startsWith("#")) {
+        previousRef = undefined;
       }
     }
-    return [...tags];
+  }
+
+  return references;
+}
+
+function getGitTagNames(): string[] {
+  const gitDirectory = getGitDirectory();
+  if (!gitDirectory) return [];
+  try {
+    return [...readGitReferences(gitDirectory).keys()]
+      .filter((reference) => reference.startsWith("refs/tags/"))
+      .map((reference) => reference.slice("refs/tags/".length));
   } catch {
     return [];
+  }
+}
+
+function getCommitForObject(gitDirectory: string, initialObjectId: string): string | undefined {
+  let objectId = initialObjectId;
+  const seen = new Set<string>();
+  while (!seen.has(objectId)) {
+    seen.add(objectId);
+    const objectPath = path.join(gitDirectory, "objects", objectId.slice(0, 2), objectId.slice(2));
+    if (!existsSync(objectPath)) return objectId;
+    let object: string;
+    try {
+      object = inflateSync(readFileSync(objectPath)).toString("utf8");
+    } catch {
+      return objectId;
+    }
+    const headerEnd = object.indexOf("\0");
+    const type = object.slice(0, headerEnd).split(" ")[0];
+    if (type === "commit") return objectId;
+    if (type !== "tag") return undefined;
+    const target = object.slice(headerEnd + 1).match(/^object ([0-9a-f]{40,64})$/m)?.[1];
+    if (!target) return undefined;
+    objectId = target;
+  }
+
+  return undefined;
+}
+
+function getCommitForReference(gitDirectory: string, references: Map<string, GitReference>, refName: string): string | undefined {
+  const reference = references.get(refName);
+  if (!reference) return undefined;
+  return reference.peeledId ?? getCommitForObject(gitDirectory, reference.objectId);
+}
+
+function getHeadCommit(gitDirectory: string, references: Map<string, GitReference>): string | undefined {
+  const head = readFileSync(path.join(gitDirectory, "HEAD"), "utf8").trim();
+  if (head.startsWith("ref: ")) {
+    return getCommitForReference(gitDirectory, references, head.slice("ref: ".length));
+  }
+  return /^[0-9a-f]{40,64}$/i.test(head) ? getCommitForObject(gitDirectory, head) : undefined;
+}
+
+let devVersionCache: boolean | undefined;
+
+function hasDevelopmentVersion(): boolean {
+  if (devVersionCache !== undefined) return devVersionCache;
+
+  const latestTag = siteVersionTagsCache?.at(-1);
+  if (!latestTag) {
+    devVersionCache = true;
+    return true;
+  }
+
+  const gitDirectory = getGitDirectory();
+  if (!gitDirectory) {
+    devVersionCache = false;
+    return false;
+  }
+
+  try {
+    const references = readGitReferences(gitDirectory);
+    const tagCommit = getCommitForReference(gitDirectory, references, `refs/tags/${latestTag.tag}`);
+    const headCommit = getHeadCommit(gitDirectory, references);
+    devVersionCache = Boolean(tagCommit && headCommit && tagCommit !== headCommit);
+    return devVersionCache;
+  } catch {
+    devVersionCache = false;
+    return false;
   }
 }
 
@@ -607,7 +711,9 @@ function getSiteVersionTags(): Array<{ version: string; tag: string }> {
 }
 
 function getSiteVersions(): string[] {
-  return getSiteVersionTags().map(({ version }) => version);
+  const versions = getSiteVersionTags().map(({ version }) => version);
+  if (hasDevelopmentVersion()) versions.push("dev");
+  return versions;
 }
 
 function getSiteTagName(version: string): string | undefined {
