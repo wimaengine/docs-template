@@ -296,8 +296,18 @@ function collectTopLevelReflections(
 function resolveReflectionSourcePath(
   reflection: JSONOutput.DeclarationReflection,
   sourceFiles: string[],
-  apiRoot: string
+  apiRoot: string,
+  reflectionSourcePaths: Map<number, string>
 ): string | null {
+  const sourcePath = reflectionSourcePaths.get(reflection.id);
+
+  if (sourcePath) {
+    const sourceFile = sourceFiles.find((filePath) => path.resolve(filePath) === sourcePath);
+    if (sourceFile) {
+      return sourceFile;
+    }
+  }
+
   const source = reflection.sources?.[0];
 
   if (!source) {
@@ -321,6 +331,26 @@ function resolveReflectionSourcePath(
   }
 
   return null;
+}
+
+function collectReflectionSourcePaths(
+  reflections: ProjectReflection["children"],
+  sourcePaths = new Map<number, string>()
+): Map<number, string> {
+  for (const reflection of reflections ?? []) {
+    const sources = "sources" in reflection ? reflection.sources : undefined;
+    const sourcePath = sources?.[0]?.fullFileName;
+
+    if (sourcePath) {
+      sourcePaths.set(reflection.id, path.resolve(sourcePath));
+    }
+
+    if ("children" in reflection) {
+      collectReflectionSourcePaths(reflection.children, sourcePaths);
+    }
+  }
+
+  return sourcePaths;
 }
 
 function slugify(value: string): string {
@@ -489,14 +519,15 @@ async function loadApiEntries(): Promise<ApiLoaderEntry[]> {
     throw new Error("TypeDoc could not create an API reflection model");
   }
 
-  const serializedProject = result.app.serializer.projectToObject(result.project, projectRootDir);
   const sourceFiles = [...new Set(filePaths)];
+  const reflectionSourcePaths = collectReflectionSourcePaths(result.project.children);
+  const serializedProject = result.app.serializer.projectToObject(result.project, projectRootDir);
   const reflections = collectTopLevelReflections(serializedProject.children);
   const entries = new Map<string, ApiLoaderEntry>();
   const sourceCache = new Map<string, string>();
 
   for (const reflection of reflections) {
-    const filePath = resolveReflectionSourcePath(reflection, sourceFiles, apiRoot);
+    const filePath = resolveReflectionSourcePath(reflection, sourceFiles, apiRoot, reflectionSourcePaths);
 
     if (!filePath) {
       continue;
