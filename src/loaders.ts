@@ -39,6 +39,7 @@ interface ApiLoaderEntry {
 interface VersionedGlobLoaderOptions {
   getBase: () => string;
   getPattern: () => string;
+  deferRender?: boolean;
   onEntries?: (entries: DataEntry[]) => void;
 }
 
@@ -69,7 +70,7 @@ function toTitle(value: string): string {
     .replace(/\b\w/g, (match) => match.toUpperCase());
 }
 
-function createVersionedGlobLoader({ getBase, getPattern, onEntries }: VersionedGlobLoaderOptions): Loader {
+function createVersionedGlobLoader({ getBase, getPattern, deferRender = true, onEntries }: VersionedGlobLoaderOptions): Loader {
   return {
     name: "versioned-glob-loader",
     async load(context: LoaderContext): Promise<void> {
@@ -83,7 +84,7 @@ function createVersionedGlobLoader({ getBase, getPattern, onEntries }: Versioned
           continue;
         }
 
-        const loader = glob({ pattern: getPattern(), base, deferRender: true });
+        const loader = glob({ pattern: getPattern(), base, deferRender });
         const store = new Proxy(context.store, {
           get(target, property, receiver) {
             if (property === "keys") {
@@ -657,6 +658,7 @@ const intro = defineCollection({
   loader: createVersionedGlobLoader({
     getBase: () => path.dirname(getIntroContentPath()),
     getPattern: () => path.basename(getIntroContentPath()),
+    deferRender: false,
     onEntries: addIntroLinks
   }),
   schema: z.object({
