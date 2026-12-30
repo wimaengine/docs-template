@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { projectRootDir } from "./project.ts";
-import { versionSnapshotTempPrefix } from "./version-snapshots.ts";
 import { mdnTypeLinks } from "../utils/mdn.ts";
 
 type LinkMap = Record<string, string | null>;
@@ -12,6 +12,7 @@ interface LinkMaps {
 export type LinkEntry = [alias: string, route: string | null];
 
 const linkMapPath = path.join(projectRootDir, ".astro", "link-map.json");
+const markdownContextPath = path.join(projectRootDir, ".astro", "markdown-context.json");
 
 function createLinkMap(): LinkMap {
   return { __proto__: null } as LinkMap;
@@ -46,6 +47,57 @@ function writeLinks(links: LinkMaps): void {
 
 export function clearLinks(): void {
   writeLinks(createLinks());
+  writeMarkdownContext({});
+}
+
+export interface MarkdownSourceContext {
+  version: string;
+  alias: string;
+}
+
+type MarkdownContext = Record<string, MarkdownSourceContext>;
+let markdownContextCache: MarkdownContext | undefined;
+let markdownContextMtime = -1;
+
+function writeMarkdownContext(context: MarkdownContext): void {
+  mkdirSync(path.dirname(markdownContextPath), { recursive: true });
+  const temporaryPath = `${markdownContextPath}.${process.pid}.tmp`;
+  writeFileSync(temporaryPath, `${JSON.stringify(context, null, 2)}\n`, "utf8");
+  renameSync(temporaryPath, markdownContextPath);
+  markdownContextCache = context;
+  markdownContextMtime = statSync(markdownContextPath).mtimeMs;
+}
+
+function readMarkdownContext(): MarkdownContext {
+  try {
+    const modified = statSync(markdownContextPath).mtimeMs;
+    if (markdownContextCache && modified === markdownContextMtime) return markdownContextCache;
+    markdownContextCache = JSON.parse(readFileSync(markdownContextPath, "utf8")) as MarkdownContext;
+    markdownContextMtime = modified;
+    return markdownContextCache;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      markdownContextCache = {};
+      markdownContextMtime = -1;
+      return markdownContextCache;
+    }
+    throw error;
+  }
+}
+
+export function addMarkdownSourceContexts(entries: Array<[filePath: string, context: MarkdownSourceContext]>): void {
+  const context = readMarkdownContext();
+  for (const [filePath, sourceContext] of entries) {
+    context[path.resolve(filePath)] = sourceContext;
+  }
+  writeMarkdownContext(context);
+}
+
+export function getMarkdownSourceContext(sourcePath: string | URL | undefined): MarkdownSourceContext | undefined {
+  if (!sourcePath) return undefined;
+  const filePath = sourcePath instanceof URL ? fileURLToPath(sourcePath) : sourcePath;
+  const context = readMarkdownContext();
+  return context[path.resolve(filePath)];
 }
 
 function normalizeSlashes(value: string): string {
@@ -78,19 +130,12 @@ function normalizeAlias(value: string): string {
     .replace(/\/+/g, "/")
     .replace(/\/+$/, "");
 
-  const segments = alias.split("/");
-  const snapshotRootIndex = segments.findIndex((segment) => segment.startsWith(versionSnapshotTempPrefix) && segment.length > versionSnapshotTempPrefix.length);
-  const snapshotVersion = segments[snapshotRootIndex + 1] ?? "";
-  if (snapshotRootIndex >= 0 && (snapshotVersion === "dev" || /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(snapshotVersion))) {
-    alias = segments.slice(snapshotRootIndex + 2).join("/");
-  }
-
   return alias === "." ? "" : alias;
 }
 
-function addEntries(target: LinkMap, entries: LinkEntry[]): void {
+function addEntries(target: LinkMap, entries: LinkEntry[], normalize = normalizeAlias): void {
   for (const [alias, route] of entries) {
-    const key = normalizeAlias(alias);
+    const key = normalize(alias);
     if (!key) continue;
 
     if (!Object.prototype.hasOwnProperty.call(target, key)) {

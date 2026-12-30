@@ -18,8 +18,10 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { projectRootDir } from "./config/project.ts";
 import { versionSnapshotTempPrefix } from "./config/version-snapshots.ts";
+import { addMarkdownSourceContexts } from "./config/link-map.ts";
 import {
   addApiLinks,
   addApiPackageLinks,
@@ -77,6 +79,7 @@ function createVersionedGlobLoader({ getBase, getPattern, deferRender = true, on
     async load(context: LoaderContext): Promise<void> {
       context.store.clear();
       const entries: DataEntry[] = [];
+      const sourceContexts: Array<[string, { version: string; alias: string }]> = [];
       for (const { version, root } of await getVersionSnapshots()) {
         const base = path.resolve(root, path.relative(projectRootDir, getBase()));
         try {
@@ -101,8 +104,20 @@ function createVersionedGlobLoader({ getBase, getPattern, deferRender = true, on
             }
             if (property === "set") {
               return (entry: DataEntry) => {
-                const versionedEntry = { ...entry, id: `${version}/${entry.id}` };
-                entries.push(versionedEntry);
+                const versionedEntry = {
+                  ...entry,
+                  id: `${version}/${entry.id}`
+                };
+                const configRoot = context.config.root instanceof URL
+                  ? fileURLToPath(context.config.root)
+                  : String(context.config.root);
+                const sourceFilePath = path.resolve(configRoot, entry.filePath ?? "");
+                const sourceAlias = path.relative(root, sourceFilePath).split(path.sep).join("/");
+                sourceContexts.push([sourceFilePath, { version, alias: sourceAlias }]);
+                entries.push({
+                  ...versionedEntry,
+                  filePath: sourceAlias
+                });
                 return target.set(versionedEntry);
               };
             }
@@ -111,6 +126,7 @@ function createVersionedGlobLoader({ getBase, getPattern, deferRender = true, on
         });
         await loader.load({ ...context, store });
       }
+      addMarkdownSourceContexts(sourceContexts);
       onEntries?.(entries);
     }
   };
@@ -664,7 +680,6 @@ const intro = defineCollection({
   loader: createVersionedGlobLoader({
     getBase: () => path.dirname(getIntroContentPath()),
     getPattern: () => path.basename(getIntroContentPath()),
-    deferRender: false,
     onEntries: addIntroLinks
   }),
   schema: z.object({

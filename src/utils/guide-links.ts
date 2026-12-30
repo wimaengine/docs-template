@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getApiRoutePath, getExamplesRoutePath, getGuideRoutePath, getSiteVersionRoute, getSiteVersions } from "../config/site.ts";
-import { getMarkdownLink } from "../config/link-map.ts";
+import { getApiRoutePath, getExamplesRoutePath, getGuideRoutePath, getSiteVersionRoute } from "../config/site.ts";
+import { getMarkdownLink, getMarkdownSourceContext } from "../config/link-map.ts";
 import { projectRootDir } from "../config/project.ts";
 import { resolveSiteLink } from "../config/links.ts";
 
@@ -50,23 +50,7 @@ function getProjectRelativePath(filePath: string): string | undefined {
   return relativePath.split(path.sep).join("/");
 }
 
-function getSourceVersion(sourceFilePath: string): string | undefined {
-  const segments = sourceFilePath.split(path.sep);
-  const versions = getSiteVersions();
-  const version = versions.find((candidate) => candidate !== "dev" && segments.includes(candidate));
-  if (version) return version;
-
-  const relativePath = path.relative(projectRootDir, sourceFilePath);
-  return versions.includes("dev") &&
-    relativePath !== "" &&
-    !relativePath.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relativePath)
-    ? "dev"
-    : undefined;
-}
-
-function addSourceVersion(route: string, sourceFilePath: string): string {
-  const version = getSourceVersion(sourceFilePath);
+function addSourceVersion(route: string, version: string | undefined): string {
   if (!version) return route;
 
   const { hash, pathname, query } = splitLink(route);
@@ -74,9 +58,8 @@ function addSourceVersion(route: string, sourceFilePath: string): string {
   return appendLinkSuffix(getSiteVersionRoute(version, pathname), query, hash);
 }
 
-function resolveScopedSiteLink(value: string, sourceFilePath: string): string {
+function resolveScopedSiteLink(value: string, version: string | undefined): string {
   if (!value.startsWith("/") || value.startsWith("//")) return resolveSiteLink(value);
-  const version = getSourceVersion(sourceFilePath);
   if (!version) return resolveSiteLink(value);
 
   const { hash, pathname, query } = splitLink(value);
@@ -96,18 +79,19 @@ function resolveProjectLink(value: string, sourcePath: string | URL | undefined)
     return resolveSiteLink(value);
   }
 
+  const sourceContext = getMarkdownSourceContext(sourcePath);
   const { hash, pathname, query } = splitLink(value);
   if (!pathname || pathname.startsWith("/")) {
-    return resolveScopedSiteLink(value, resolveSourcePath(sourcePath));
+    return resolveScopedSiteLink(value, sourceContext?.version);
   }
 
-  const sourceFilePath = resolveSourcePath(sourcePath);
-  const targetFilePath = path.resolve(path.dirname(sourceFilePath), decodeURIComponent(pathname));
-  const targetPath = getProjectRelativePath(targetFilePath);
-  const route = getMarkdownLink(targetFilePath) ?? (targetPath ? getMarkdownLink(targetPath) : undefined);
+  const targetAlias = sourceContext
+    ? path.posix.normalize(path.posix.join(path.posix.dirname(sourceContext.alias), decodeURIComponent(pathname)))
+    : getProjectRelativePath(path.resolve(path.dirname(resolveSourcePath(sourcePath)), decodeURIComponent(pathname)));
+  const route = targetAlias ? getMarkdownLink(targetAlias) : undefined;
 
   if (route) {
-    return appendLinkSuffix(addSourceVersion(route, sourceFilePath), query, hash);
+    return appendLinkSuffix(addSourceVersion(route, sourceContext?.version), query, hash);
   }
 
   return resolveSiteLink(value);
