@@ -61,6 +61,7 @@ const structuredTagNames = new Set([
   "@readonly",
   "@return",
   "@returns",
+  "@yields",
   "@template",
   "@type",
   "@typeParam",
@@ -562,7 +563,7 @@ function getReturnDescriptionMarkdown(
   reflection: JSONOutput.SomeReflection | undefined,
   signature: JSONOutput.SomeReflection | null | undefined
 ): string {
-  return getBlockTagMarkdown(reflection, signature, ["@return", "@returns"]);
+  return getBlockTagMarkdown(reflection, signature, ["@return", "@returns", "@yields"]);
 }
 
 function getSourceOrder(reflection: JSONOutput.SomeReflection | undefined): number {
