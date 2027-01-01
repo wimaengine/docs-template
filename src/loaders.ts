@@ -570,37 +570,38 @@ async function loadVersionedApiEntries(): Promise<ApiLoaderEntry[]> {
 
 const examples = defineCollection({
   loader: {
-    name: "versioned-examples-loader",
+    name: "latest-examples-loader",
     async load({ store, parseData }) {
       store.clear();
       const entries: ExampleEntry[] = [];
-      for (const { version, root } of await getVersionSnapshots()) {
-        const examplesRoot = path.resolve(root, path.relative(projectRootDir, getExamplesContentDir()));
-        try {
-          await stat(examplesRoot);
-        } catch {
-          continue;
-        }
-        const relativePaths = (await collectExampleFiles(examplesRoot, examplesRoot)).sort((a, b) => a.localeCompare(b));
-        for (const relativePath of relativePaths) {
-          const normalizedPath = relativePath.split(path.sep).join("/");
-          const id = `${version}/${normalizedPath.replace(/\.js$/, "")}`;
-          const fileName = normalizedPath.split("/").at(-1)?.replace(/\.js$/, "") || "example";
-          const absoluteFilePath = path.join(examplesRoot, relativePath);
-          const source = await readFile(absoluteFilePath, "utf8");
-          entries.push({
-            id,
-            filePath: path.relative(
-              projectRootDir,
-              path.resolve(getExamplesContentDir(), normalizedPath)
-            ).split(path.sep).join("/"),
-            data: {
-              title: toTitle(fileName),
-              filePath: `/${path.relative(root, absoluteFilePath).split(path.sep).join("/")}`,
-              source
-            }
-          });
-        }
+      const latestSnapshot = (await getVersionSnapshots()).at(-1);
+      if (!latestSnapshot) return;
+
+      const examplesRoot = path.resolve(latestSnapshot.root, path.relative(projectRootDir, getExamplesContentDir()));
+      try {
+        await stat(examplesRoot);
+      } catch {
+        return;
+      }
+      const relativePaths = (await collectExampleFiles(examplesRoot, examplesRoot)).sort((a, b) => a.localeCompare(b));
+      for (const relativePath of relativePaths) {
+        const normalizedPath = relativePath.split(path.sep).join("/");
+        const id = normalizedPath.replace(/\.js$/, "");
+        const fileName = normalizedPath.split("/").at(-1)?.replace(/\.js$/, "") || "example";
+        const absoluteFilePath = path.join(examplesRoot, relativePath);
+        const source = await readFile(absoluteFilePath, "utf8");
+        entries.push({
+          id,
+          filePath: path.relative(
+            projectRootDir,
+            path.resolve(getExamplesContentDir(), normalizedPath)
+          ).split(path.sep).join("/"),
+          data: {
+            title: toTitle(fileName),
+            filePath: `/${path.relative(latestSnapshot.root, absoluteFilePath).split(path.sep).join("/")}`,
+            source
+          }
+        });
       }
       addExampleLinks(entries);
       for (const entry of entries) {

@@ -55,6 +55,10 @@ function addSourceVersion(route: string, version: string | undefined): string {
 
   const { hash, pathname, query } = splitLink(route);
   if (!pathname || pathname.startsWith("//")) return route;
+  const examplesRoot = getExamplesRoutePath();
+  if (pathname === examplesRoot || pathname.startsWith(`${examplesRoot}/`)) {
+    return route;
+  }
   return appendLinkSuffix(getSiteVersionRoute(version, pathname), query, hash);
 }
 
@@ -67,7 +71,7 @@ function resolveScopedSiteLink(value: string, version: string | undefined): stri
     return appendLinkSuffix(getSiteVersionRoute(version), query, hash);
   }
 
-  const siteRoots = [getGuideRoutePath(), getExamplesRoutePath(), getApiRoutePath()];
+  const siteRoots = [getGuideRoutePath(), getApiRoutePath()];
   if (siteRoots.some((root) => pathname === root || pathname.startsWith(`${root}/`))) {
     return appendLinkSuffix(getSiteVersionRoute(version, pathname), query, hash);
   }

@@ -2,21 +2,19 @@
 import { Folder } from "@lucide/astro";
 import { rootPackageName } from "@configs/project.ts";
 import DocLayout from "@layouts/DocLayout.astro";
-import { getExampleEntryRoute, getExamplesRoutePath, getSiteVersionRoute } from "../config/site.ts";
+import { getExampleEntryRoute, getExamplesRoutePath } from "../config/site.ts";
 import { withBase } from "../utils/url.ts";
 import type { ExampleTreeNode } from "../utils/examples.ts";
 interface Props {
-  version: string;
   nodes: ExampleTreeNode[];
   examples: ExampleTreeNode["examples"];
   folderPath?: string;
 }
 
-const { version, nodes, examples, folderPath } = Astro.props as Props;
-const examplesRoot = getSiteVersionRoute(version, getExamplesRoutePath());
+const { nodes, examples, folderPath } = Astro.props as Props;
 
 function folderRoute(folderPath: string): string {
-  return getSiteVersionRoute(version, getExamplesRoutePath("folder", folderPath));
+  return getExamplesRoutePath(folderPath);
 }
 
 function formatLabel(value: string): string {
@@ -26,17 +24,11 @@ function formatLabel(value: string): string {
     .replace(/\b\w/g, (match) => match.toUpperCase());
 }
 
-function countExamples(node: ExampleTreeNode): number {
-  return node.examples.length + node.children.reduce((total, child) => total + countExamples(child), 0);
-}
-
 const crumbs = folderPath?.split("/").filter(Boolean) ?? [];
-const folderExampleCount = examples.length + nodes.reduce((total, node) => total + countExamples(node), 0);
 ---
 
 <DocLayout title={`${folderPath ? `${formatLabel(crumbs.at(-1) ?? "")} | ` : ""}Examples | ${rootPackageName}`}>
-  <nav class="example-breadcrumbs" aria-label="Breadcrumb">
-    <a href={withBase(examplesRoot)}>Examples</a>
+  {crumbs.length > 0 ? <nav class="example-breadcrumbs" aria-label="Breadcrumb">
     {crumbs.map((crumb, index) => (
       <>
         <span aria-hidden="true">/</span>
@@ -47,10 +39,7 @@ const folderExampleCount = examples.length + nodes.reduce((total, node) => total
         )}
       </>
     ))}
-  </nav>
-  <h1>{folderPath ? formatLabel(crumbs.at(-1) ?? "Examples") : "Examples"}</h1>
-  <p>{folderPath ? `Browse ${folderExampleCount} examples in this folder.` : "Browse runnable examples by folder."}</p>
-
+  </nav> : null}
   <div class="examples-grid">
     {nodes.map((node) => (
       <a class="example-card folder-card" href={withBase(folderRoute(node.path))}>

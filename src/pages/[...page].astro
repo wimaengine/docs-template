@@ -50,7 +50,7 @@ type PageKind =
 
 interface StaticProps {
   kind: PageKind;
-  version: string;
+  version?: string;
   folderPath?: string;
   entry?: IntroCollectionEntry | GuideCollectionEntry | ExampleCollectionEntry | ApiCollectionEntry | ApiPackageCollectionEntry;
 }
@@ -72,6 +72,20 @@ export async function getStaticPaths() {
   function getFolderPaths(nodes: ExampleTreeNode[]): string[] {
     return nodes.flatMap((node) => [node.path, ...getFolderPaths(node.children)]);
   }
+
+  const examplesTree = createExampleTree(exampleEntriesForPaths);
+  const examplePaths = exampleEntriesForPaths.length > 0
+    ? [
+        {
+          params: { page: routeToParam(getExamplesRoutePath()) },
+          props: { kind: "examples-index" as const }
+        },
+        ...getFolderPaths(examplesTree.children).map((folderPath) => ({
+          params: { page: routeToParam(getExamplesRoutePath(folderPath)) },
+          props: { kind: "example-folder" as const, folderPath }
+        }))
+      ]
+    : [];
 
   assertUniqueApiEntryRoutes(apiEntriesForPaths);
 
@@ -96,23 +110,10 @@ export async function getStaticPaths() {
             props: { kind: "guide-entry", version, entry }
           };
     }),
-    ...[...new Set(introEntriesForPaths.map((entry) => entry.id.split("/")[0]))].flatMap((version) => {
-      const versionExamples = exampleEntriesForPaths.filter((entry) => entry.id.startsWith(`${version}/`));
-      const tree = createExampleTree(versionExamples);
-      return [
-        {
-          params: { page: routeToParam(getSiteVersionRoute(version, getExamplesRoutePath())) },
-          props: { kind: "examples-index" as const, version }
-        },
-        ...getFolderPaths(tree.children).map((folderPath) => ({
-          params: { page: routeToParam(getSiteVersionRoute(version, getExamplesRoutePath("folder", folderPath))) },
-          props: { kind: "example-folder" as const, version, folderPath }
-        }))
-      ];
-    }),
+    ...examplePaths,
     ...exampleEntriesForPaths.map((entry) => ({
       params: { page: routeToParam(getExampleEntryRoute(entry)) },
-      props: { kind: "example-entry" as const, version: entry.id.split("/")[0], entry }
+      props: { kind: "example-entry" as const, entry }
     })),
     ...[...new Set([
       ...apiEntriesForPaths.map((entry) => entry.id.split("/")[0]),
@@ -141,7 +142,7 @@ export async function getStaticPaths() {
 }
 
 const props = Astro.props as StaticProps & { folderPath?: string };
-const { kind, version } = props;
+const { kind } = props;
 const introEntry = kind === "intro" ? props.entry as IntroCollectionEntry : null;
 const introRendered = introEntry ? await render(introEntry) : null;
 const guideEntry = kind === "guide-index" || kind === "guide-entry" ? (props.entry as GuideCollectionEntry) : null;
@@ -152,8 +153,7 @@ const apiClassEntry = kind === "api-class-entry" ? (props.entry as ApiCollection
 const apiEnumEntry = kind === "api-enum-entry" ? (props.entry as ApiCollectionEntry) : null;
 
 const allExamples = (await getCollection("examples")) as ExampleCollectionEntry[];
-const examples = allExamples.filter((entry) => entry.id.startsWith(`${version}/`));
-const exampleTree = createExampleTree(examples);
+const exampleTree = createExampleTree(allExamples);
 const folderPath = kind === "example-folder" ? props.folderPath : undefined;
 
 function findExampleFolder(node: ExampleTreeNode, path: string): ExampleTreeNode | undefined {
@@ -172,8 +172,8 @@ const currentFolder = folderPath ? findExampleFolder(exampleTree, folderPath) : 
 {introEntry && introRendered ? <VersionIntro entry={introEntry} Content={introRendered.Content} headings={introRendered.headings} /> : null}
 {guideEntry && kind === "guide-index" ? <GuideIndex entry={guideEntry} /> : null}
 {guideEntry && kind === "guide-entry" ? <GuideEntry entry={guideEntry} /> : null}
-{kind === "examples-index" ? <ExamplesIndex version={version} nodes={exampleTree.children} examples={exampleTree.examples} /> : null}
-{kind === "example-folder" && currentFolder ? <ExamplesIndex version={version} nodes={currentFolder.children} examples={currentFolder.examples} folderPath={currentFolder.path} /> : null}
+{kind === "examples-index" ? <ExamplesIndex nodes={exampleTree.children} examples={exampleTree.examples} /> : null}
+{kind === "example-folder" && currentFolder ? <ExamplesIndex nodes={currentFolder.children} examples={currentFolder.examples} folderPath={currentFolder.path} /> : null}
 {exampleEntry && kind === "example-entry" ? <ExampleEntry entry={exampleEntry} sampleUrl={withBase(getExampleSampleRoute(exampleEntry))} /> : null}
 {kind === "api-index" ? <ApiIndex /> : null}
 {apiPackageEntry && kind === "api-package-entry" ? <ApiPackageEntry entry={apiPackageEntry} /> : null}

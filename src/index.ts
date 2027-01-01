@@ -25,7 +25,7 @@ export function website(options: WebsiteConfigOptions = {}): AstroIntegration {
         });
 
         injectRoute({
-          pattern: "/[version]/examples/[...slug]/example.html",
+          pattern: "/examples/[...slug]/example.html",
           entrypoint: "wima-docs-website-template/routes/examples/[...slug]/example.html.ts",
         });
 

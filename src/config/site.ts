@@ -529,8 +529,7 @@ function getExamplesRoutePath(...segments: string[]): string {
 }
 
 function getExampleEntryRoute(entry: { id: string }): string {
-  const { version, id } = splitVersionedId(entry.id);
-  return getSiteVersionRoute(version, getWebsiteConfig().examplesRoute, id);
+  return joinRoutePath(getWebsiteConfig().examplesRoute, entry.id);
 }
 
 function getExampleSampleRoute(entry: { id: string }): string {
@@ -716,6 +715,10 @@ function getSiteVersions(): string[] {
   return versions;
 }
 
+function getLatestSiteVersion(): string | undefined {
+  return getSiteVersions().at(-1);
+}
+
 function getSiteTagName(version: string): string | undefined {
   return getSiteVersionTags().find((item) => item.version === version)?.tag;
 }
@@ -808,6 +811,7 @@ export {
   getApiPackageRoute,
   getApiRoutePath,
   getSiteVersions,
+  getLatestSiteVersion,
   getSiteTagName,
   getApiEntryRoute,
   getApiEntryRouteContext,

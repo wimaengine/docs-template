@@ -1,6 +1,6 @@
 import { getCollection } from "astro:content";
 import { withBase } from "../utils/url.ts";
-import { getApiEntryRoute, getApiPackageRoute, getApiRoutePath, getExamplesRoutePath, getGuideEntryRoute, getGuideRoutePath, getSiteVersionRoute, getSiteVersions } from "./site.ts";
+import { getApiEntryRoute, getApiPackageRoute, getApiRoutePath, getExamplesRoutePath, getGuideEntryRoute, getGuideRoutePath, getSiteVersionRoute } from "./site.ts";
 import { getReflectionKindLabel } from "../utils/typedoc.ts";
 import type {
   ApiCollectionEntry,
@@ -380,8 +380,7 @@ function getSidebarTabs(version: string): NavTab[] {
   const versionGuides = guideEntries.filter((entry) => entry.id.startsWith(versionPrefix));
   const versionApis = apiEntries.filter((entry) => entry.id.startsWith(versionPrefix));
   const versionPackages = apiPackageEntries.filter((entry) => entry.id.startsWith(versionPrefix));
-  const hasExamples = exampleEntries.some((entry) => entry.id.startsWith(versionPrefix));
-  const versionExamples = getSiteVersionRoute(version, getExamplesRoutePath());
+  const hasExamples = exampleEntries.length > 0;
   const guideRootPath = getSiteVersionRoute(version, getGuideRoutePath());
   const apiRootPath = getSiteVersionRoute(version, getApiRoutePath());
   const guideIndexEntry = versionGuides.find((entry) => getGuideEntryRoute(entry) === guideRootPath);
@@ -409,7 +408,7 @@ function getSidebarTabs(version: string): NavTab[] {
         ...createApiNavigation(versionApis, versionPackages, apiRootPath)
       ]
     }] : []),
-    ...(hasExamples ? [{ label: "Examples", href: withBase(versionExamples) }] : [])
+    ...(hasExamples ? [{ label: "Examples", href: withBase(getExamplesRoutePath()) }] : [])
   ];
 }
 

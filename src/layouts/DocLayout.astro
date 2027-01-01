@@ -4,7 +4,7 @@ import SidebarNav from "@components/SidebarNav.astro";
 import PageOutline from "@components/PageOutline.astro";
 import Seo from "@components/Seo.astro";
 import { rootPackageName } from "@configs/project.ts";
-import { getWebsiteConfig, getWebsiteThemeStyles } from "@configs/site.ts";
+import { getExamplesRoutePath, getWebsiteConfig, getWebsiteThemeStyles } from "@configs/site.ts";
 import { getSiteVersions, getSiteVersionRoute } from "@configs/site.ts";
 import { getSidebarTabs } from "@configs/navigation.ts";
 import { withBase } from "../utils/url.ts";
@@ -41,8 +41,13 @@ const hasApiPanel = rightPanel === "api";
 const { theme, seo } = getWebsiteConfig();
 const siteVersions = getSiteVersions().reverse();
 const pathSegments = Astro.url.pathname.split("/").filter(Boolean);
-const activeVersion = siteVersions.find((version) => pathSegments.includes(version));
-if (!activeVersion) throw new Error(`No documentation version found in route "${Astro.url.pathname}".`);
+const pagePath = `/${pathSegments.join("/")}`;
+const examplesRoot = getExamplesRoutePath();
+const isExamplesPage = pagePath === examplesRoot || pagePath.startsWith(`${examplesRoot}/`);
+const activeVersion = siteVersions.find((version) => pathSegments.includes(version)) ?? (
+  isExamplesPage ? siteVersions[0] : undefined
+);
+if (!activeVersion) throw new Error("The docs site requires at least one generated version.");
 const activeTabs = getSidebarTabs(activeVersion);
 const searchIndexUrl = withBase(getSiteVersionRoute(activeVersion, "search-index.json"));
 const themeSchemeNames = Object.keys(theme.schemes);

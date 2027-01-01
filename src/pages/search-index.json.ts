@@ -188,7 +188,7 @@ export const GET: APIRoute = async ({ params }) => {
     entries,
     introEntries.filter((entry) => entry.id.startsWith(prefix)),
     guideEntries.filter((entry) => entry.id.startsWith(prefix)),
-    exampleEntries.filter((entry) => entry.id.startsWith(prefix)),
+    exampleEntries,
     apiPackageEntries.filter((entry) => entry.id.startsWith(prefix))
   );
   addApiEntries(entries, apiEntries.filter((entry) => entry.id.startsWith(prefix)));

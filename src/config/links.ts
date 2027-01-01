@@ -71,14 +71,9 @@ export function addGuideLinks(entries: ContentLinkEntry[]): void {
 }
 
 export function addExampleLinks(entries: ContentLinkEntry[]): void {
-  const links: Array<[string, string]> = [];
-
-  for (const entry of entries) {
-    const route = getExampleEntryRoute(entry);
-    addContentLink(links, entry, route);
-  }
-
-  addMarkdownLinks(links);
+  addMarkdownLinks(entries.flatMap((entry) => entry.filePath
+    ? [[entry.filePath, getExampleEntryRoute(entry)] as [string, string]]
+    : []));
 }
 
 export function addApiPackageLinks(entries: ContentLinkEntry[]): void {
