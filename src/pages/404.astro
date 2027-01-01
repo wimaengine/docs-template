@@ -1,0 +1,90 @@
+---
+import { rootPackageName } from "@configs/project.ts";
+import { getGuideRoutePath, getLatestSiteVersion, getSiteVersionRoute } from "@configs/site.ts";
+import DocLayout from "@layouts/DocLayout.astro";
+import { withBase } from "../utils/url.ts";
+
+const latestVersion = getLatestSiteVersion();
+if (!latestVersion) throw new Error("The docs site requires at least one generated version.");
+---
+
+<DocLayout title={`Page not found | ${rootPackageName}`} description="The page you’re looking for could not be found." noindex>
+  <section class="not-found" aria-labelledby="not-found-title">
+    <p class="not-found-code"><span>404</span><span class="not-found-error">Error</span></p>
+    <h1 class="not-found-label" id="not-found-title">Page not found</h1>
+    <nav class="not-found-links" aria-label="Helpful links">
+      <a class="not-found-primary" href={withBase(getSiteVersionRoute(latestVersion))}>Go to the documentation home</a>
+      <a href={withBase(getSiteVersionRoute(latestVersion, getGuideRoutePath()))}>Browse the guides</a>
+    </nav>
+  </section>
+</DocLayout>
+
+<style>
+  .not-found {
+    display: grid;
+    justify-items: start;
+    align-content: center;
+    min-height: min(68vh, 42rem);
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem;
+  }
+
+  .not-found-code {
+    display: flex;
+    align-items: baseline;
+    gap: 0.8rem;
+    margin: 0 0 0.5rem;
+    color: var(--accent);
+    font-size: clamp(3.5rem, 12vw, 7rem);
+    font-weight: 800;
+    letter-spacing: -0.08em;
+    line-height: 1;
+  }
+
+  .not-found-error {
+    font-size: 0.27em;
+    font-weight: 650;
+    letter-spacing: 0;
+  }
+
+  .not-found-label {
+    margin: 0 0 1.5rem;
+    font-size: clamp(1.15rem, 3vw, 1.5rem);
+    font-weight: 650;
+  }
+
+  .not-found-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+  }
+
+  .not-found-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.7rem;
+    padding: 0.65rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 0.45rem;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .not-found-links a:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .not-found-links .not-found-primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 650;
+  }
+
+  .not-found-links .not-found-primary:hover {
+    filter: brightness(1.08);
+    color: var(--bg);
+  }
+</style>

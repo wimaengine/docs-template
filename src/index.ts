@@ -20,6 +20,11 @@ export function website(options: WebsiteConfigOptions = {}): AstroIntegration {
         });
 
         injectRoute({
+          pattern: "/404",
+          entrypoint: "wima-docs-website-template/routes/404.astro",
+        });
+
+        injectRoute({
           pattern: "/[...page]",
           entrypoint: "wima-docs-website-template/routes/[...page].astro",
         });
