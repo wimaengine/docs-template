@@ -1,10 +1,10 @@
 ---
-import { Check, Copy, Link as LinkIcon, Settings } from "@lucide/astro";
+import { Check, Copy, Link as LinkIcon, Settings, X } from "@lucide/astro";
 import SidebarNav from "@components/SidebarNav.astro";
 import PageOutline from "@components/PageOutline.astro";
 import Seo from "@components/Seo.astro";
 import { rootPackageName } from "@configs/project.ts";
-import { getWebsiteConfig, getWebsiteThemeStyles } from "@configs/site.ts";
+import { getExamplesRoutePath, getWebsiteConfig, getWebsiteThemeStyles } from "@configs/site.ts";
 import { getSiteVersions, getSiteVersionRoute } from "@configs/site.ts";
 import { getSidebarTabs } from "@configs/navigation.ts";
 import { withBase } from "../utils/url.ts";
@@ -43,6 +43,19 @@ const siteVersions = getSiteVersions().reverse();
 const pathSegments = Astro.url.pathname.split("/").filter(Boolean);
 const activeVersion = siteVersions.find((version) => pathSegments.includes(version)) ?? siteVersions[0];
 if (!activeVersion) throw new Error("The docs site requires at least one generated version.");
+const latestReleaseVersion = siteVersions.find((version) => version !== "dev");
+const basePath = withBase("/").replace(/\/$/, "");
+const pagePath = basePath && Astro.url.pathname.startsWith(`${basePath}/`)
+  ? Astro.url.pathname.slice(basePath.length)
+  : Astro.url.pathname;
+const examplesRoot = getExamplesRoutePath();
+const isExamplesPage = pagePath === examplesRoot || pagePath.startsWith(`${examplesRoot}/`);
+const showVersionNotice = Boolean(
+  !isExamplesPage &&
+  activeVersion !== "dev" &&
+  latestReleaseVersion &&
+  activeVersion !== latestReleaseVersion
+);
 const activeTabs = getSidebarTabs(activeVersion);
 const searchIndexUrl = withBase(getSiteVersionRoute(activeVersion, "search-index.json"));
 const themeSchemeNames = Object.keys(theme.schemes);
@@ -174,6 +187,78 @@ function resolveLogoPath(value: string): string {
         border-bottom: 1px solid var(--border);
         background: var(--panel);
         z-index: 1000;
+      }
+
+      .version-notice {
+        position: fixed;
+        z-index: 1100;
+        top: calc(var(--site-header-height) + 0.75rem);
+        left: 50%;
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        width: min(42rem, calc(100vw - 2rem));
+        padding: 0.75rem 0.85rem 0.75rem 1rem;
+        transform: translateX(-50%);
+        border: 1px solid var(--border);
+        border-radius: 0.55rem;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 18%);
+        font-size: 0.9rem;
+        line-height: 1.4;
+      }
+
+      .version-notice[hidden] {
+        display: none;
+      }
+
+      .version-notice-copy {
+        flex: 1;
+        margin: 0;
+      }
+
+      .version-notice a {
+        flex: 0 0 auto;
+        color: var(--accent);
+        font-weight: 650;
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+      }
+
+      .version-notice-dismiss {
+        display: inline-grid;
+        flex: 0 0 auto;
+        width: 2rem;
+        height: 2rem;
+        place-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 0.35rem;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+
+      .version-notice-dismiss:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .version-notice-dismiss:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      @media (max-width: 600px) {
+        .version-notice {
+          flex-wrap: wrap;
+          gap: 0.45rem 0.7rem;
+        }
+
+        .version-notice-copy {
+          flex-basis: calc(100% - 2.8rem);
+        }
       }
 
       .site-header-inner {
@@ -1126,6 +1211,17 @@ function resolveLogoPath(value: string): string {
           </div>
         </div>
       </header>
+      {showVersionNotice && latestReleaseVersion ? (
+        <aside class="version-notice" data-version-notice role="status" hidden>
+          <p class="version-notice-copy">
+            You’re viewing documentation for v{activeVersion}.
+          </p>
+          <a href={withBase(getSiteVersionRoute(latestReleaseVersion))}>View latest release (v{latestReleaseVersion})</a>
+          <button class="version-notice-dismiss" type="button" aria-label="Dismiss version notice">
+            <X size={16} aria-hidden="true" />
+          </button>
+        </aside>
+      ) : null}
       <aside id="site-sidebar" aria-label="Sidebar navigation">
         <p class="tabs-title">Navigation</p>
         {activeTabs.length > 0 && <SidebarNav tabs={activeTabs} />}
@@ -1153,6 +1249,14 @@ function resolveLogoPath(value: string): string {
       const button = document.getElementById("menu-toggle");
       const desktopViewport = window.matchMedia("(min-width: 901px)");
       const desktopSidebarStorageKey = "site-sidebar-collapsed";
+      const versionNotice = document.querySelector("[data-version-notice]");
+
+      if (versionNotice instanceof HTMLElement) {
+        versionNotice.hidden = false;
+        versionNotice.querySelector(".version-notice-dismiss")?.addEventListener("click", () => {
+          versionNotice.hidden = true;
+        });
+      }
 
       const getStoredDesktopSidebarState = () => {
         try {
